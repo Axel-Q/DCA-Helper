@@ -1,0 +1,2504 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>定投记录与止盈参考</title>
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script>
+  // 新版 Babel 的 react preset 默认 automatic runtime（生成 import 语句），浏览器内直接执行会失败，改用 classic
+  Babel.registerPreset("react-classic", {
+    presets: [[Babel.availablePresets.react, { runtime: "classic" }]],
+  });
+</script>
+<style>
+  :root {
+    --bg: #f5f6fa;
+    --card: #ffffff;
+    --border: #e8eaf0;
+    --text: #1f2430;
+    --muted: #8a91a3;
+    --green: #16a34a;
+    --green-bg: #ecfdf3;
+    --red: #dc2626;
+    --red-bg: #fef2f2;
+    --blue: #2563eb;
+    --blue-bg: #eff6ff;
+    --radius: 12px;
+    /* 图表配色：dataviz 参考色板前三个分类色（已用校验脚本确认色弱可分；
+       橙、青对白底对比度不足 3:1，所以每张图都有表格视图可看准确数字） */
+    --viz-s1: #257de0;
+    --viz-s2: #f47230;
+    --viz-s3: #00b894;
+    --viz-sold: #d3d8e1;   /* 已卖出部分（弱化灰） */
+    --viz-price: #b4bac6;  /* 历史价格线（弱化灰） */
+    --viz-grid: #e7e7e7;
+    --viz-axis: #c2c2c2;
+    --viz-ink: #191919;
+    --viz-ink2: #666666;
+    --viz-surface: #ffffff;
+    --viz-hover: #f1f3f8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+  }
+  #root { max-width: 1080px; margin: 0 auto; padding: 24px 16px 80px; }
+
+  .app-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+  .app-header h1 { font-size: 22px; font-weight: 700; }
+  .app-header .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; }
+  .import-bar { font-size: 12px; color: var(--muted); margin: -8px 0 16px; line-height: 1.6; }
+
+  .btn {
+    border: 1px solid var(--border); background: var(--card); color: var(--text);
+    border-radius: 8px; padding: 7px 14px; font-size: 13px; cursor: pointer;
+    transition: all .15s; white-space: nowrap;
+  }
+  .btn:hover { border-color: #c9cedb; box-shadow: 0 1px 4px rgba(0,0,0,.06); }
+  .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .btn.primary:hover { background: #1d4ed8; }
+  .btn.ghost-danger { color: var(--red); }
+  .btn.small { padding: 4px 10px; font-size: 12px; border-radius: 6px; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 18px; margin-bottom: 18px; box-shadow: 0 1px 3px rgba(20,25,40,.04);
+  }
+  .card h2 { font-size: 15px; font-weight: 600; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .card h2 .hint { font-weight: 400; font-size: 12px; color: var(--muted); }
+  .hint { font-weight: 400; font-size: 12px; color: var(--muted); }
+
+  /* 分页签 */
+  .tabs { display: flex; gap: 4px; box-shadow: inset 0 -1px 0 var(--border); margin-bottom: 18px; overflow-x: auto; overflow-y: hidden; }
+  .tab {
+    border: none; background: none; padding: 10px 16px; font-size: 14px; color: var(--muted); cursor: pointer;
+    border-bottom: 2px solid transparent; white-space: nowrap;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--text); border-bottom-color: var(--text); font-weight: 600; }
+
+  /* 行情输入 */
+  .price-row { display: flex; gap: 16px; flex-wrap: wrap; }
+  .price-item { display: flex; align-items: center; gap: 8px; }
+  .price-item label { font-weight: 600; font-size: 13px; }
+  input, select {
+    border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px;
+    font-size: 13px; outline: none; background: #fff; color: var(--text);
+  }
+  input:focus, select:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+  input[type=number] { width: 130px; }
+  input[type=checkbox] { padding: 0; }
+
+  /* 表格 */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: right; color: var(--muted); font-weight: 500; padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  td { text-align: right; padding: 10px; border-bottom: 1px solid var(--border); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  th:first-child, td:first-child, th.left, td.left { text-align: left; }
+  table.dense th, table.dense td { padding-left: 7px; padding-right: 7px; }
+  tr:last-child td { border-bottom: none; }
+  tr.closed td { color: var(--muted); }
+  tr.closed .tag-symbol { opacity: .55; }
+  tr.subtotal td { background: #fafbfd; }
+
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 500; }
+  .tag.buy { background: var(--green-bg); color: var(--green); }
+  .tag.sell { background: var(--red-bg); color: var(--red); }
+  .tag.closed { background: #f1f2f6; color: var(--muted); }
+  .tag.holding { background: var(--blue-bg); color: var(--blue); }
+  .tag-symbol { font-weight: 600; }
+
+  .pnl-pos { color: var(--red); }   /* 中式配色：红涨 */
+  .pnl-neg { color: var(--green); } /* 绿跌 */
+  .pnl-zero { color: var(--muted); }
+
+  .empty { text-align: center; color: var(--muted); padding: 28px 0; font-size: 13px; line-height: 1.7; }
+  .notice { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 8px; padding: 10px 12px; font-size: 12px; line-height: 1.6; }
+
+  /* 新增买入表单 */
+  .add-form { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: 12px; color: var(--muted); }
+
+  /* 汇总条 */
+  .summary { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+  .summary .item { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; flex: 1; min-width: 150px; }
+  .summary .item .label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .summary .item .value { font-size: 17px; font-weight: 700; }
+
+  /* 持仓均价 */
+  .kv { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 16px; margin-bottom: 16px; }
+  .kv .k { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+  .kv .v { font-size: 17px; font-weight: 700; }
+  .kv .v.small { font-size: 14px; font-weight: 600; }
+  .kv .s { font-size: 11px; color: var(--muted); margin-top: 2px; line-height: 1.5; }
+  .kv .unit { font-size: 12px; font-weight: 500; color: var(--muted); }
+  .note { font-size: 12px; color: var(--muted); line-height: 1.7; margin-top: 12px; }
+  .range-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; font-size: 12px; color: var(--muted); }
+  .range-row .range-note { margin-left: 6px; }
+  @media (max-width: 720px) { .kv { grid-template-columns: repeat(2, 1fr); } }
+
+  /* 筛选 */
+  .filters { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; font-weight: 400; }
+  .chip { border: 1px solid var(--border); background: #fff; border-radius: 999px; padding: 3px 12px; font-size: 12px; cursor: pointer; color: var(--text); }
+  .chip.active { background: var(--text); color: #fff; border-color: var(--text); }
+  .check { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; cursor: pointer; margin-left: 4px; }
+  .spacer { flex: 1; }
+
+  /* 止盈试算 */
+  .planner { border-top: 1px solid var(--border); margin-top: 18px; padding-top: 14px; }
+  .planner-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .planner-head .t { font-size: 14px; font-weight: 600; }
+  .planner-sum { font-size: 13px; line-height: 1.7; margin-top: 6px; }
+  .planner-box { background: var(--bg); border-radius: 10px; padding: 12px 14px; margin-top: 12px; font-size: 13px; line-height: 1.8; }
+  .planner-box.muted { color: var(--muted); }
+  .planner-box table { background: #fff; border-radius: 8px; margin: 8px 0 4px; }
+  .section-label { font-size: 12px; font-weight: 600; color: var(--muted); margin: 14px 0 6px; }
+  .ladder tbody tr { cursor: pointer; }
+  .ladder tbody tr:hover td { background: #f7f8fb; }
+  .ladder tbody tr.on td { background: var(--blue-bg); }
+  .qty-presets { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; min-height: 33px; }
+  .record-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+  .ok-msg { color: var(--green); font-size: 12px; margin-top: 8px; }
+
+  /* 费用卡 */
+  .fee-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  .fee-tile { background: var(--bg); border-radius: 10px; padding: 12px 14px; }
+  .fee-tile .label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .fee-tile .value { font-size: 18px; font-weight: 700; }
+  .fee-tile .sub { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.7; }
+  .fee-tile.total { background: var(--text); color: #fff; }
+  .fee-tile.total .label, .fee-tile.total .sub { color: #c7ccd8; }
+  .chart-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 22px 0 10px; }
+  .chart-head .t { font-size: 13px; font-weight: 600; }
+  .chart-head .t .hint { font-weight: 400; font-size: 12px; color: var(--muted); margin-left: 6px; }
+  .link-btn { background: none; border: none; color: var(--blue); cursor: pointer; font-size: 12px; padding: 8px 0 0; }
+  .viz-legend .link-btn, .planner-head .link-btn { padding: 0; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button { border: none; background: #fff; padding: 4px 12px; font-size: 12px; cursor: pointer; color: var(--muted); }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button.active { background: var(--text); color: #fff; }
+
+  /* 图表 */
+  .viz { position: relative; }
+  .viz svg { display: block; overflow: visible; user-select: none; -webkit-user-select: none; }
+  .viz text { font-family: inherit; }
+  .viz .tick { font-size: 11px; fill: var(--viz-ink2); font-variant-numeric: tabular-nums; }
+  .viz .tick.strong { fill: var(--viz-ink); font-weight: 600; }
+  .viz .ref-label { font-size: 11px; fill: var(--viz-ink2); }
+  .viz .ref-label .num { fill: var(--viz-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .viz rect[tabindex]:focus { outline: none; }
+  .viz-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: 12px; color: var(--viz-ink2); margin-bottom: 8px; }
+  .viz-legend .item { display: inline-flex; align-items: center; gap: 6px; }
+  .viz-legend button.item { border: none; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+  .viz-legend button.item.off { opacity: .35; text-decoration: line-through; }
+  .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex: none; }
+  .swatch.dot { border-radius: 50%; }
+  .swatch.line { width: 14px; height: 2px; border-radius: 1px; }
+  .swatch.ring { background: transparent; border: 2px solid var(--viz-s2); border-radius: 50%; width: 12px; height: 12px; }
+  .viz-tip {
+    position: absolute; pointer-events: none; z-index: 5; white-space: nowrap;
+    background: #fff; border: 1px solid rgba(11,11,11,.10); border-radius: 8px; box-shadow: 0 6px 20px rgba(20,25,40,.12);
+    padding: 8px 10px; font-size: 12px; color: var(--viz-ink2); line-height: 1.6;
+  }
+  .viz-tip .tv { color: var(--viz-ink); font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .viz-tip .title { color: var(--viz-ink); font-weight: 600; margin-bottom: 2px; }
+  .viz-tip b { color: var(--viz-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .viz-tip .row { display: flex; align-items: center; gap: 6px; }
+  .viz-tip .row b { min-width: 56px; text-align: right; }
+  .viz-tip .row .key { width: 10px; height: 2px; border-radius: 1px; display: inline-block; flex: none; }
+  .viz-tip .row .key.blank { background: transparent; }
+  .viz-tip hr { border: none; border-top: 1px solid var(--border); margin: 4px 0; }
+
+  /* 按品种排行 */
+  .rank { display: flex; flex-direction: column; gap: 10px; }
+  .rank-row { display: grid; grid-template-columns: minmax(170px, 34%) 1fr; gap: 12px; align-items: center; }
+  .rank-label { display: flex; flex-direction: column; min-width: 0; }
+  .rank-label .name { font-weight: 600; font-size: 13px; }
+  .rank-label .sub { font-size: 11px; color: var(--muted); line-height: 1.5; }
+  .rank-track { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .rank-bar { height: 12px; border-radius: 0 4px 4px 0; flex: none; }
+  .rank-val { font-size: 12px; color: var(--viz-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  /* 弹窗 */
+  .modal-mask {
+    position: fixed; inset: 0; background: rgba(20,25,40,.45);
+    display: flex; align-items: center; justify-content: center; z-index: 100; padding: 16px;
+  }
+  .modal {
+    background: #fff; border-radius: 14px; padding: 22px; width: 100%; max-width: 440px;
+    box-shadow: 0 12px 40px rgba(0,0,0,.18);
+  }
+  .modal h3 { font-size: 16px; margin-bottom: 4px; }
+  .modal .batch-info { font-size: 12px; color: var(--muted); margin-bottom: 16px; line-height: 1.6; }
+  .modal .form-grid { display: flex; flex-direction: column; gap: 12px; }
+  .modal .form-grid input { width: 100%; }
+  .modal.chart-modal { max-width: min(1400px, 96vw); width: 96vw; max-height: 94vh; overflow: auto; padding: 16px 20px; }
+  .chart-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; font-size: 15px; }
+  .preview-box {
+    background: var(--bg); border-radius: 10px; padding: 12px 14px; margin-top: 14px;
+    display: flex; justify-content: space-between; font-size: 13px;
+  }
+  .preview-box .num { font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+  .warn { color: var(--red); font-size: 12px; margin-top: 6px; }
+
+  @media (max-width: 640px) {
+    td, th { padding: 8px 6px; }
+    input[type=number] { width: 110px; }
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" data-presets="react-classic">
+const { useState, useEffect, useMemo, useRef } = React;
+
+const STORAGE_KEY = "dca-tracker-v1";
+const CANDLE_KEY = "dca-candles-v1";       // 历史日线缓存（只用于图表背景价格线）
+const TRACK_COINS = ["BTC", "ETH"];        // 从账单导入哪些币的现货买卖（定投标的）
+const STABLES = ["USDT", "USDC", "USD"];   // 计价币按 1:1 视为 USDT
+
+/* ---------- 工具函数 ---------- */
+const uid = () => Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
+const pad2 = (n) => String(n).padStart(2, "0");
+const fmtDate = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const fmtDateTime = (d) => `${fmtDate(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+const today = () => fmtDate(new Date());
+const num = (x) => { const v = parseFloat(x); return isNaN(v) ? 0 : v; };
+const round10 = (x) => +x.toFixed(10);
+const DAY = 864e5;
+
+function fmt(n, digits = 2) {
+  if (n === null || n === undefined || isNaN(n)) return "--";
+  return Number(n).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+function fmtQty(n) {
+  if (n === null || n === undefined || isNaN(n)) return "--";
+  return Number(n).toLocaleString("en-US", { maximumFractionDigits: 8 });
+}
+const fmtPx = (v) => fmt(v, Math.abs(v) >= 10000 ? 0 : 2);
+const signed = (v) => `${v > 0 ? "+" : ""}${fmt(v)}`;
+function pnlClass(v) {
+  if (v > 0.000001) return "pnl-pos";
+  if (v < -0.000001) return "pnl-neg";
+  return "pnl-zero";
+}
+function PnlNum({ value, suffix = "", digits = 2 }) {
+  const sign = value > 0 ? "+" : "";
+  return <span className={pnlClass(value)}>{sign}{fmt(value, digits)}{suffix}</span>;
+}
+function monthRange(a, b) {
+  const out = [];
+  let [y, m] = a.split("-").map(Number);
+  const [y2, m2] = b.split("-").map(Number);
+  while (y < y2 || (y === y2 && m <= m2)) {
+    out.push(`${y}-${pad2(m)}`);
+    if (++m > 12) { m = 1; y++; }
+  }
+  return out;
+}
+
+/* 时间：导入的记录带精确时间 ts（本机时区），手动记录只有日期 */
+const tsKey = (x) => x.ts || `${x.date} 23:59:59`;
+const tsMs = (x) => new Date((x.ts || `${x.date} 12:00:00`).replace(" ", "T")).getTime();
+const canMatch = (b, s) => (b.ts && s.ts ? b.ts <= s.ts : b.date <= s.date);
+const byTimeDesc = (a, b) => tsKey(b).localeCompare(tsKey(a));
+const isClosed = (b) => b.remaining <= 1e-12;
+
+/* ---------- localStorage ---------- */
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const s = JSON.parse(raw);
+      return { batches: s.batches || [], sells: s.sells || [], prices: s.prices || {}, stats: s.stats || null };
+    }
+  } catch (e) { console.warn("读取本地数据失败", e); }
+  return { batches: [], sells: [], prices: {}, stats: null };
+}
+
+/* ---------- 欧易账单 CSV 解析（只在本机浏览器里解析，不上传） ---------- */
+function parseCsvLine(line) {
+  const out = [];
+  let cur = "", quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (quoted) {
+      if (c === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else quoted = false; }
+      else cur += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") { out.push(cur); cur = ""; }
+    else cur += c;
+  }
+  out.push(cur);
+  return out;
+}
+
+function parseOkxCsv(text) {
+  const lines = text.replace(/﻿/g, "").split(/\r?\n/).filter((l) => l.trim());
+  const hi = lines.findIndex((l) => l.startsWith("id,"));
+  if (hi < 0) return null;
+  const tzMatch = lines.slice(0, hi).join(",").match(/时区[:：]\s*([^,]+)/);
+  const header = parseCsvLine(lines[hi]).map((h) => h.trim());
+  const rows = lines.slice(hi + 1).map((l) => {
+    const cells = parseCsvLine(l);
+    const r = {};
+    header.forEach((h, i) => { r[h] = (cells[i] || "").trim(); });
+    return r;
+  });
+  let kind = null;
+  if (header.includes("账单类型") && header.includes("交易品种")) kind = "trading";
+  else if (header.includes("类型") && header.includes("币种")) kind = "funding";
+  return { kind, tz: tzMatch ? tzMatch[1].trim() : "", rows };
+}
+
+/* 账单时间是导出时选的时区（如 UTC+8），统一换算成本机时间 */
+function tzOffsetMinutes(tz) {
+  const m = /UTC\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?/i.exec(tz || "");
+  if (!m) return /^UTC$/i.test((tz || "").trim()) ? 0 : null;
+  return (m[1] === "-" ? -1 : 1) * (parseInt(m[2], 10) * 60 + parseInt(m[3] || "0", 10));
+}
+function toLocalTs(ts, offMin) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(ts || "");
+  if (!m || offMin == null) return ts;
+  return fmtDateTime(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) - offMin * 60000));
+}
+function shiftTs(ts, days) {
+  const d = new Date(ts.replace(" ", "T"));
+  d.setDate(d.getDate() + days);
+  return fmtDateTime(d);
+}
+
+function categoryOf(type, instId) {
+  if (type === "永续合约" || type === "交割合约") {
+    const coinMargined = (instId.split("-")[1] || "") === "USD";
+    return (coinMargined ? "币本位" : "U本位") + (type === "永续合约" ? "永续" : "交割");
+  }
+  if (type === "币币") return "现货";
+  return type || "其他";
+}
+
+/* 统一交易账单：现货买卖 → 批次 / 卖出；全部品种 → 手续费、资金费统计（含按月） */
+function analyzeTradingBill(rows, tz) {
+  const off = tzOffsetMinutes(tz);
+  const orders = new Map();
+  const inst = {};
+  const monthly = {};
+  const byCat = {};
+  const byYear = {};
+  const interest = {};
+  const fundEvents = [];
+  let minTs = null, maxTs = null, feeTotal = 0, fundPaid = 0, fundRecv = 0;
+  const instEntry = (cat, id) => {
+    const key = `${cat}|${id}`;
+    return inst[key] || (inst[key] = { key, inst: id, cat, fee: 0, fundPaid: 0, fundRecv: 0, coin: null, coinFee: 0, coinFund: 0 });
+  };
+  const monthEntry = (ts) => monthly[ts.slice(0, 7)] || (monthly[ts.slice(0, 7)] = { fee: {}, fund: {} });
+
+  for (const r of rows) {
+    if (!r["时间"]) continue;
+    const ts = toLocalTs(r["时间"], off);
+    if (!minTs || ts < minTs) minTs = ts;
+    if (!maxTs || ts > maxTs) maxTs = ts;
+    const type = r["账单类型"], instId = r["交易品种"] || "", act = r["交易类型"];
+    const cat = categoryOf(type, instId);
+    const coinMargined = cat.startsWith("币本位");
+    const Y = byYear[ts.slice(0, 4)] || (byYear[ts.slice(0, 4)] = { fee: 0, funding: 0 });
+
+    // 手续费：USDT 计价的直接用原值，其他币种用账单给的扣费当时 USD 折算
+    const feeNative = num(r["手续费"]);
+    if (feeNative) {
+      const unit = r["手续费单位"];
+      const v = unit === "USDT" ? feeNative : num(r["手续费-USD"]);
+      feeTotal += v; Y.fee += v;
+      byCat[cat] = (byCat[cat] || 0) + v;
+      const I = instEntry(cat, instId || type);
+      I.fee += v;
+      if (coinMargined) { I.coin = unit; I.coinFee += feeNative; }
+      const ME = monthEntry(ts);
+      ME.fee[I.key] = (ME.fee[I.key] || 0) + v;
+    }
+
+    // 资金费
+    if (act === "资金费支出" || act === "资金费收入") {
+      const amt = num(r["收益"]);
+      const unit = r["交易账户余额单位"] || r["手续费单位"];
+      const v = unit === "USDT" ? amt : num(r["收益-USD"]);
+      if (act === "资金费支出") fundPaid += v; else fundRecv += v;
+      Y.funding += v;
+      fundEvents.push([ts, v]);
+      const I = instEntry(cat, instId);
+      if (act === "资金费支出") I.fundPaid += v; else I.fundRecv += v;
+      if (coinMargined) { I.coin = unit; I.coinFund += amt; }
+      const ME = monthEntry(ts);
+      ME.fund[I.key] = (ME.fund[I.key] || 0) + v;
+    }
+
+    // 杠杆借币利息
+    if (act === "扣息") {
+      const unit = r["手续费单位"];
+      interest[unit] = (interest[unit] || 0) + num(r["仓位余额变动"]);
+    }
+
+    // 现货订单：同一订单号的多笔成交合并成一笔
+    if (type === "币币" && (act === "买入" || act === "卖出")) {
+      const [base, quote] = instId.split("-");
+      if (base && quote && (TRACK_COINS.includes(base) || TRACK_COINS.includes(quote))) {
+        const key = `${r["关联订单id"]}|${instId}`;
+        let o = orders.get(key);
+        if (!o) {
+          o = { oid: r["关联订单id"], base, quote, ts, side: null, bq: 0, qq: 0, pxN: 0, usdN: 0 };
+          orders.set(key, o);
+        }
+        if (ts < o.ts) o.ts = ts;
+        const cur = r["交易账户余额单位"], q = num(r["数量"]);
+        if (cur === base) {
+          o.side = act === "买入" ? "buy" : "sell";
+          o.bq += q;
+          o.pxN += q * num(r["成交价"]);
+          o.usdN += q * num(r["成交价-USD"]);
+        } else if (cur === quote) {
+          o.qq += q;
+        }
+      }
+    }
+  }
+
+  // 订单 → 批次 / 卖出。数量用成交数量（与交易所订单记录一致），手续费单独统计
+  const buys = [], sells = [];
+  const newSell = (rec, price) => ({ ...rec, sellPrice: price, batchId: null, buyPrice: null, pnl: null, roi: null });
+  for (const o of orders.values()) {
+    if (!o.side || !(o.bq > 0)) continue;
+    const pxQuote = o.pxN / o.bq, pxUsd = o.usdN / o.bq;
+    const date = o.ts.slice(0, 10);
+    if (TRACK_COINS.includes(o.base)) {
+      const rec = { id: `okx-${o.oid}`, symbol: `${o.base}/USDT`, date, ts: o.ts, qty: round10(o.bq), src: "okx" };
+      const price = STABLES.includes(o.quote) ? pxQuote : pxUsd;
+      if (o.side === "buy") buys.push({ ...rec, price, remaining: rec.qty });
+      else sells.push(newSell(rec, price));
+    }
+    // 币币交叉对（如 ETH-BTC）：用 BTC 买 ETH，同时等于卖出 BTC
+    if (TRACK_COINS.includes(o.quote) && pxQuote > 0 && o.qq > 0) {
+      const rec = { id: `okx-${o.oid}-${o.quote}`, symbol: `${o.quote}/USDT`, date, ts: o.ts, qty: round10(o.qq), src: "okx" };
+      const price = pxUsd / pxQuote;
+      if (o.side === "buy") sells.push(newSell(rec, price));
+      else buys.push({ ...rec, price, remaining: rec.qty });
+    }
+  }
+
+  const cutoff = maxTs ? shiftTs(maxTs, -30) : "";
+  const recent30 = fundEvents.filter(([t]) => t > cutoff).reduce((s, [, v]) => s + v, 0);
+  const byInst = Object.values(inst)
+    .filter((I) => I.fee || I.fundPaid || I.fundRecv)
+    .sort((a, b) => (a.fee + a.fundPaid + a.fundRecv) - (b.fee + b.fundPaid + b.fundRecv));
+
+  return {
+    buys,
+    sells,
+    stats: {
+      tz, range: [minTs, maxTs], importedAt: fmtDateTime(new Date()).slice(0, 16),
+      buys: buys.length, sells: sells.length,
+      fee: { total: feeTotal, byCat },
+      funding: { paid: fundPaid, recv: fundRecv, recent30 },
+      byInst, byYear, interest, monthly,
+    },
+  };
+}
+
+/* 资金账单：手续费返现（含按月） */
+function analyzeFundingBill(rows, tz) {
+  const off = tzOffsetMinutes(tz);
+  let total = 0, count = 0, minTs = null, maxTs = null;
+  const byCcy = {}, byYear = {}, monthly = {};
+  for (const r of rows) {
+    if (!r["时间"]) continue;
+    const ts = toLocalTs(r["时间"], off);
+    if (!minTs || ts < minTs) minTs = ts;
+    if (!maxTs || ts > maxTs) maxTs = ts;
+    if (!/返现|返佣/.test(r["类型"] || "")) continue;
+    const ccy = r["币种"], amt = num(r["数量"]);
+    const v = ccy === "USDT" ? amt : num(r["数量-USD"]);
+    total += v; count++;
+    byCcy[ccy] = (byCcy[ccy] || 0) + amt;
+    byYear[ts.slice(0, 4)] = (byYear[ts.slice(0, 4)] || 0) + v;
+    monthly[ts.slice(0, 7)] = (monthly[ts.slice(0, 7)] || 0) + v;
+  }
+  return { tz, range: [minTs, maxTs], importedAt: fmtDateTime(new Date()).slice(0, 16), total, count, byCcy, byYear, monthly };
+}
+
+function feeTotals(stats) {
+  const t = stats && stats.trading, f = stats && stats.funding;
+  if (!t && !f) return null;
+  const fee = t ? -t.fee.total : 0;                               // 正数 = 付出
+  const fundNet = t ? -(t.funding.paid + t.funding.recv) : 0;
+  const rebate = f ? f.total : 0;
+  const interest = t ? -Object.entries(t.interest || {}).reduce((s, [c, v]) => s + (STABLES.includes(c) ? v : 0), 0) : 0;
+  return { fee, fundNet, rebate, interest, net: fee + fundNet + interest - rebate };
+}
+
+/* ---------- 卖出匹配：从最低买入价批次开始扣减 ----------
+ * 规则：同标的、买入时间不晚于卖出时间、剩余数量 > 0 的批次，按买入价从低到高扣；
+ * 一个批次不够就顺延到下一个最低价批次（卖出记录自动拆分）；
+ * 匹配不到批次的部分保留为「未关联」。 */
+function greedyMatch(s, bs, out) {
+  let rest = s.qty;
+  const cands = bs
+    .filter((b) => b.symbol === s.symbol && canMatch(b, s) && b.remaining > 1e-12)
+    .sort((a, b) => a.price - b.price);
+  for (const b of cands) {
+    if (rest <= 1e-12) break;
+    const take = Math.min(rest, b.remaining);
+    const cost = b.price * take;
+    const pnl = s.sellPrice * take - cost;
+    out.push({
+      id: uid(), batchId: b.id, symbol: s.symbol, date: s.date, ts: s.ts, src: s.src,
+      buyPrice: b.price, sellPrice: s.sellPrice, qty: take,
+      pnl, roi: (pnl / cost) * 100,
+    });
+    b.remaining = round10(b.remaining - take);
+    rest = round10(rest - take);
+  }
+  if (rest > 1e-12) out.push({ ...s, qty: rest, batchId: null, buyPrice: null, pnl: null, roi: null });
+}
+
+function autoMatchSells(batches, sells) {
+  const bs = batches.map((b) => ({ ...b }));
+  const out = [];
+  const ordered = [...sells].sort((a, b) => tsKey(a).localeCompare(tsKey(b)));
+  for (const s of ordered) {
+    if (s.batchId) { out.push(s); continue; }
+    greedyMatch(s, bs, out);
+  }
+  out.sort(byTimeDesc);
+  return { batches: bs, sells: out };
+}
+
+/* 导入账单后全量重建：批次剩余量归位，已关联的卖出照旧扣减，其余按最低价优先重新匹配 */
+function rebuildLedger(batches, sells) {
+  const bs = batches.map((b) => ({ ...b, remaining: b.qty }));
+  const byId = new Map(bs.map((b) => [b.id, b]));
+  const out = [];
+  const ordered = [...sells].sort((a, b) => tsKey(a).localeCompare(tsKey(b)));
+  for (const s of ordered) {
+    const b = s.batchId && byId.get(s.batchId);
+    if (b) {
+      b.remaining = Math.max(0, round10(b.remaining - s.qty));
+      out.push(s);
+    } else {
+      greedyMatch({ ...s, batchId: null }, bs, out);
+    }
+  }
+  out.sort(byTimeDesc);
+  return { batches: bs, sells: out };
+}
+
+/* 止盈试算：在批次副本上跑和真正记账完全相同的 greedyMatch，所以试算结果 = 记录后的结果 */
+function simulateSell(batches, sell) {
+  const bs = batches.map((b) => ({ ...b }));
+  const out = [];
+  greedyMatch(sell, bs, out);
+  const after = new Map(bs.map((b) => [b.id, b.remaining]));
+  const orig = new Map(batches.map((b) => [b.id, b]));
+  const legs = out.filter((x) => x.batchId).map((x) => ({ ...x, batch: orig.get(x.batchId), after: after.get(x.batchId) }));
+  const unmatched = out.filter((x) => !x.batchId).reduce((s, x) => s + x.qty, 0);
+  const sold = legs.reduce((s, l) => s + l.qty, 0);
+  const cost = legs.reduce((s, l) => s + l.buyPrice * l.qty, 0);
+  const pnl = legs.reduce((s, l) => s + l.pnl, 0);
+  return { legs, unmatched, sold, cost, pnl, roi: cost > 0 ? (pnl / cost) * 100 : 0 };
+}
+
+/* ---------- 时间范围（按自然月：近 3 个月 = 两个月前的 1 号到今天） ---------- */
+const RANGES = [["all", "全部"], ["1y", "近 1 年"], ["6m", "近 6 个月"], ["3m", "近 3 个月"]];
+const RANGE_MONTHS = { all: 0, "1y": 12, "6m": 6, "3m": 3 };
+function rangeStart(range) {
+  const n = RANGE_MONTHS[range];
+  if (!n) return null;
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(1);
+  d.setMonth(d.getMonth() - (n - 1));
+  const date = fmtDate(d);
+  return { ms: d.getTime(), date, ym: date.slice(0, 7) };
+}
+
+/* 某个币种在时间范围内买入的批次：成本、持仓、盈亏（start = null 表示全部） */
+function cohortStats(bs, ss, start) {
+  const m = { n: 0, nAll: bs.length, open: 0, buyQty: 0, buyCost: 0, hold: 0, holdCost: 0, realized: 0 };
+  const ids = new Set();
+  for (const b of bs) {
+    if (start && b.date < start.date) continue;
+    ids.add(b.id);
+    m.n++;
+    m.buyQty += b.qty;
+    m.buyCost += b.price * b.qty;
+    if (!isClosed(b)) { m.open++; m.hold += b.remaining; m.holdCost += b.price * b.remaining; }
+  }
+  for (const s of ss) if (s.pnl != null && (!start || ids.has(s.batchId))) m.realized += s.pnl;
+  const holding = m.hold > 1e-12;
+  m.avg = holding ? m.holdCost / m.hold : null;
+  m.diluted = holding ? (m.holdCost - m.realized) / m.hold : null;
+  m.buyAvg = m.buyQty > 0 ? m.buyCost / m.buyQty : null;
+  return m;
+}
+
+/* 手续费（扣返现）、资金费净额：全部用总数；选了范围按自然月累加（正数 = 付出） */
+function periodFeeFunding(stats, start) {
+  const t = stats && stats.trading, f = stats && stats.funding;
+  if (!t && !f) return null;
+  if (!start) {
+    const tot = feeTotals(stats);
+    return { fee: tot.fee - tot.rebate, fund: t ? tot.fundNet : null };
+  }
+  if ((t && !t.monthly) || (f && !f.monthly)) return { missing: true };
+  let fee = 0, fund = 0;
+  for (const [ym, m] of Object.entries((t && t.monthly) || {})) {
+    if (ym < start.ym) continue;
+    for (const v of Object.values(m.fee)) fee -= v;
+    for (const v of Object.values(m.fund)) fund -= v;
+  }
+  for (const [ym, v] of Object.entries((f && f.monthly) || {})) if (ym >= start.ym) fee -= v;
+  return { fee, fund: t ? fund : null };
+}
+
+/* ---------- 自动抓取行情（免费公共 API，OKX → Binance → CoinGecko 依次回退） ---------- */
+const COINGECKO_IDS = { BTC: "bitcoin", ETH: "ethereum", SOL: "solana", BNB: "binancecoin", XRP: "ripple", DOGE: "dogecoin" };
+
+async function fetchPriceFor(symbol) {
+  const [base, quote] = symbol.split("/");
+  if (!base || !quote) return null;
+  try {
+    const r = await fetch(`https://www.okx.com/api/v5/market/ticker?instId=${base}-${quote}`);
+    const j = await r.json();
+    const p = parseFloat(j && j.data && j.data[0] && j.data[0].last);
+    if (p > 0) return p;
+  } catch (e) {}
+  try {
+    const r = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${base}${quote}`);
+    const j = await r.json();
+    const p = parseFloat(j.price);
+    if (p > 0) return p;
+  } catch (e) {}
+  try {
+    const id = COINGECKO_IDS[base];
+    if (id) {
+      const r = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${id}&vs_currencies=usd`);
+      const j = await r.json();
+      const p = parseFloat(j && j[id] && j[id].usd);
+      if (p > 0) return p; // USD ≈ USDT，精度足够参考用
+    }
+  } catch (e) {}
+  return null;
+}
+
+/* 历史日线收盘价（图表背景用）：欧易每页 100 根往前翻，失败再试币安 */
+async function fetchDailyCloses(symbol, startMs) {
+  const [base, quote] = symbol.split("/");
+  if (!base || !quote) return null;
+  try {
+    const out = [];
+    let after = "";
+    for (let i = 0; i < 20; i++) {
+      const r = await fetch(`https://www.okx.com/api/v5/market/history-candles?instId=${base}-${quote}&bar=1Dutc&limit=100${after ? `&after=${after}` : ""}`);
+      const j = await r.json();
+      const rows = (j && j.data) || [];
+      if (!rows.length) break;
+      for (const k of rows) out.push([+k[0], +k[4]]);
+      after = rows[rows.length - 1][0];
+      if (+after <= startMs) break;
+    }
+    if (out.length) return out.filter(([t]) => t >= startMs).sort((a, b) => a[0] - b[0]);
+  } catch (e) {}
+  try {
+    const r = await fetch(`https://api.binance.com/api/v3/klines?symbol=${base}${quote}&interval=1d&startTime=${startMs}&limit=1000`);
+    const j = await r.json();
+    if (Array.isArray(j) && j.length) return j.map((k) => [+k[0], +k[4]]);
+  } catch (e) {}
+  return null;
+}
+
+/* needs: [[symbol, startMs], ...]；缓存 6 小时 */
+function useDailyCloses(needs) {
+  const [store, setStore] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(CANDLE_KEY)) || {}; } catch (e) { return {}; }
+  });
+  const [status, setStatus] = useState({});
+  const key = needs.map(([s, t]) => `${s}@${t}`).join(",");
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      for (const [sym, start] of needs) {
+        const cached = store[sym];
+        if (cached && Date.now() - cached.at < 6 * 3600e3 && cached.start <= start) continue;
+        setStatus((st) => ({ ...st, [sym]: "loading" }));
+        const data = await fetchDailyCloses(sym, start);
+        if (!alive) return;
+        if (data && data.length) {
+          setStore((s) => {
+            const next = { ...s, [sym]: { at: Date.now(), start, data } };
+            try { localStorage.setItem(CANDLE_KEY, JSON.stringify(next)); } catch (e) {}
+            return next;
+          });
+          setStatus((st) => ({ ...st, [sym]: "ok" }));
+        } else {
+          setStatus((st) => ({ ...st, [sym]: cached ? "stale" : "failed" }));
+        }
+      }
+    })();
+    return () => { alive = false; };
+  }, [key]);
+  return [store, status];
+}
+
+/* ---------- 卖出弹窗（对某一个批次单独止盈） ---------- */
+function SellModal({ batch, defaultPrice, onConfirm, onClose }) {
+  const [price, setPrice] = useState(defaultPrice ? String(defaultPrice) : "");
+  const [qty, setQty] = useState(String(batch.remaining));
+  const [date, setDate] = useState(today());
+
+  const p = parseFloat(price), q = parseFloat(qty);
+  const valid = p > 0 && q > 0 && q <= batch.remaining + 1e-12;
+  const overQty = q > batch.remaining + 1e-12;
+
+  let pnl = null, roi = null;
+  if (p > 0 && q > 0) {
+    const cost = batch.price * q;
+    pnl = p * q - cost;
+    roi = cost > 0 ? (pnl / cost) * 100 : 0;
+  }
+
+  return (
+    <div className="modal-mask" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal">
+        <h3>对此批次止盈 / 减仓</h3>
+        <div className="batch-info">
+          {batch.symbol} · 买入于 {batch.date} · 买入价 {fmt(batch.price)} USDT<br/>
+          剩余数量 <b>{fmtQty(batch.remaining)}</b>
+        </div>
+        <div className="form-grid">
+          <div className="field">
+            <label>卖出日期</label>
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>卖出单价（USDT）</label>
+            <input type="number" min="0" step="any" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="卖出价" />
+          </div>
+          <div className="field">
+            <label>卖出数量（最多 {fmtQty(batch.remaining)}）</label>
+            <input type="number" min="0" step="any" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="卖出数量" />
+            {overQty && <div className="warn">超过该批次剩余数量</div>}
+          </div>
+        </div>
+        <div className="preview-box">
+          <div>
+            <div style={{ color: "var(--muted)", fontSize: 12, marginBottom: 2 }}>实现盈亏</div>
+            <div className="num">{pnl === null ? "--" : <PnlNum value={pnl} suffix=" USDT" />}</div>
+          </div>
+          <div style={{ textAlign: "right" }}>
+            <div style={{ color: "var(--muted)", fontSize: 12, marginBottom: 2 }}>收益率</div>
+            <div className="num">{roi === null ? "--" : <PnlNum value={roi} suffix="%" />}</div>
+          </div>
+        </div>
+        <div className="modal-actions">
+          <button className="btn" onClick={onClose}>取消</button>
+          <button className="btn primary" disabled={!valid} onClick={() => onConfirm({ price: p, qty: q, date })}>
+            确认卖出
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- 关联批次弹窗（把未关联的卖出挂到某笔买入上） ---------- */
+function LinkModal({ sell, batches, onConfirm, onClose }) {
+  const candidates = batches.filter(
+    (b) => b.symbol === sell.symbol && canMatch(b, sell) && b.remaining >= sell.qty - 1e-9
+  );
+  const [batchId, setBatchId] = useState(candidates.length ? candidates[0].id : "");
+  const batch = candidates.find((b) => b.id === batchId);
+
+  let pnl = null, roi = null;
+  if (batch) {
+    const cost = batch.price * sell.qty;
+    pnl = sell.sellPrice * sell.qty - cost;
+    roi = cost > 0 ? (pnl / cost) * 100 : 0;
+  }
+
+  return (
+    <div className="modal-mask" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal">
+        <h3>关联买入批次</h3>
+        <div className="batch-info">
+          {sell.date} 卖出 {sell.symbol} · 卖出价 {fmt(sell.sellPrice)} USDT · 数量 <b>{fmtQty(sell.qty)}</b><br/>
+          选择这笔卖出对应的买入批次，关联后将计算盈亏并扣减该批次剩余数量
+        </div>
+        {candidates.length === 0 ? (
+          <div className="empty">没有可关联的批次（要求：同标的、买入时间不晚于卖出时间、剩余数量足够）</div>
+        ) : (
+          <div className="form-grid">
+            <div className="field">
+              <label>选择买入批次</label>
+              <select value={batchId} onChange={(e) => setBatchId(e.target.value)} style={{ width: "100%" }}>
+                {candidates.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.date} 买入 @ {fmt(b.price)} · 剩余 {fmtQty(b.remaining)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+        {batch && (
+          <div className="preview-box">
+            <div>
+              <div style={{ color: "var(--muted)", fontSize: 12, marginBottom: 2 }}>实现盈亏</div>
+              <div className="num"><PnlNum value={pnl} suffix=" USDT" /></div>
+            </div>
+            <div style={{ textAlign: "right" }}>
+              <div style={{ color: "var(--muted)", fontSize: 12, marginBottom: 2 }}>收益率</div>
+              <div className="num"><PnlNum value={roi} suffix="%" /></div>
+            </div>
+          </div>
+        )}
+        <div className="modal-actions">
+          <button className="btn" onClick={onClose}>取消</button>
+          <button className="btn primary" disabled={!batch} onClick={() => onConfirm(sell, batch)}>确认关联</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* 全屏看图 */
+function ChartModal({ title, onClose, children }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
+  }, []);
+  return (
+    <div className="modal-mask" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal chart-modal" role="dialog" aria-label={title}>
+        <div className="chart-modal-head">
+          <b>{title}</b>
+          <button className="btn small" onClick={onClose}>关闭（Esc）</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/* ---------- 图表基础：纯 SVG，按容器宽度自适应 ---------- */
+function useElementWidth() {
+  const ref = useRef(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => setWidth(Math.floor(el.getBoundingClientRect().width));
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, width];
+}
+
+/* snap = true：坐标范围扩到整刻度（柱状图从 0 起）；false：范围贴着数据，只在范围内画整刻度（价格图） */
+function niceScale(min, max, count = 5, snap = true) {
+  if (!(max > min)) { const pad = Math.abs(max) * 0.1 || 1; min -= pad; max += pad; }
+  const raw = (max - min) / count;
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const m = raw / p;
+  const step = (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
+  if (!snap) {
+    const ticks = [];
+    for (let v = Math.ceil(min / step - 1e-9) * step; v <= max + 1e-9; v += step) ticks.push(+v.toPrecision(12));
+    return { lo: min, hi: max, step, ticks };
+  }
+  const lo = Math.floor(min / step + 1e-9) * step;
+  const hi = Math.max(Math.ceil(max / step - 1e-9) * step, lo + step);
+  const ticks = [];
+  for (let i = 0; lo + i * step <= hi + step / 2; i++) ticks.push(+(lo + i * step).toPrecision(12));
+  return { lo, hi, step, ticks };
+}
+
+/* 轴刻度：一万以下写全，到一万就整轴用 K */
+function axisFormatter(sc) {
+  const decimals = (x) => { const s = String(+x.toPrecision(12)); return s.includes("e") ? 0 : (s.split(".")[1] || "").length; };
+  const compact = sc.ticks.some((v) => Math.abs(v) >= 10000);
+  const d = Math.min(3, decimals(compact ? sc.step / 1000 : sc.step));
+  const opts = { minimumFractionDigits: d, maximumFractionDigits: d };
+  return (v) => (compact ? `${(v / 1000).toLocaleString("en-US", opts)}K` : v.toLocaleString("en-US", opts));
+}
+
+/* 柱子：数据端 4px 圆角，基线端是直角 */
+function barPath(x, w, yBase, yEnd, round) {
+  const dir = yEnd < yBase ? -1 : 1;
+  const r = round ? Math.min(4, Math.abs(yEnd - yBase), w / 2) : 0;
+  const x1 = x + w;
+  return `M${x},${yBase}L${x},${yEnd - dir * r}Q${x},${yEnd} ${x + r},${yEnd}L${x1 - r},${yEnd}Q${x1},${yEnd} ${x1},${yEnd - dir * r}L${x1},${yBase}Z`;
+}
+
+function VizTip({ x, y, width, children }) {
+  const flip = x > width * 0.58;
+  return (
+    <div className="viz-tip" style={{ left: x, top: y, transform: `translate(${flip ? "calc(-100% - 14px)" : "14px"}, -50%)` }}>
+      {children}
+    </div>
+  );
+}
+
+function Seg({ value, options, onChange }) {
+  return (
+    <span className="seg" role="group">
+      {options.map(([k, label]) => (
+        <button key={k} type="button" className={value === k ? "active" : ""} aria-pressed={value === k} onClick={() => onChange(k)}>
+          {label}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+function SeriesLegend({ series }) {
+  return (
+    <div className="viz-legend">
+      {series.map((s) => (
+        <span className="item" key={s.key}><span className="swatch" style={{ background: s.color }} />{s.key}</span>
+      ))}
+    </div>
+  );
+}
+
+/* 按月堆叠柱：正数向上、负数向下；悬停某个月显示该月每个分组 */
+function MonthlyStackChart({ months, series, values, extraRows, ariaLabel, height = 220 }) {
+  const [ref, width] = useElementWidth();
+  const [hover, setHover] = useState(null);
+  const M = { l: 48, r: 12, t: 12, b: 38 };
+  const plotW = Math.max(0, width - M.l - M.r);
+  const stacks = months.map((ym) => {
+    let pos = 0, neg = 0;
+    const up = [], down = [];
+    for (const s of series) {
+      const v = (values[ym] && values[ym][s.key]) || 0;
+      if (Math.abs(v) < 0.005) continue;
+      if (v > 0) { up.push({ s, from: pos, to: pos + v }); pos += v; }
+      else { down.push({ s, from: neg, to: neg + v }); neg += v; }
+    }
+    return { ym, up, down, pos, neg };
+  });
+  const sc = niceScale(Math.min(0, ...stacks.map((d) => d.neg)), Math.max(0, ...stacks.map((d) => d.pos)), 5);
+  const y = (v) => M.t + (1 - (v - sc.lo) / (sc.hi - sc.lo)) * height;
+  const band = months.length ? plotW / months.length : 0;
+  const bw = Math.max(2, Math.min(24, band * 0.62));
+  const fy = axisFormatter(sc);
+  const every = Math.max(1, Math.ceil(34 / Math.max(1, band)));
+  const hv = hover != null ? stacks[hover] : null;
+  let lastYear = null;
+
+  const drawStack = (list, x0, isUp) =>
+    list.map((g, j) => {
+      const yb = y(g.from) + (j > 0 ? (isUp ? -2 : 2) : 0);   // 段与段之间留 2px 底色缝
+      const ye = y(g.to);
+      if (isUp ? ye > yb - 0.5 : ye < yb + 0.5) return null;
+      return <path key={g.s.key} d={barPath(x0, bw, yb, ye, j === list.length - 1)} style={{ fill: g.s.color }} />;
+    });
+
+  return (
+    <div className="viz" ref={ref}>
+      {width > 0 && (
+        <svg width={width} height={M.t + height + M.b} role="img" aria-label={ariaLabel} onMouseLeave={() => setHover(null)}>
+          {sc.ticks.map((v) => (
+            <g key={v}>
+              <line x1={M.l} x2={M.l + plotW} y1={y(v)} y2={y(v)} stroke={v === 0 ? "var(--viz-axis)" : "var(--viz-grid)"} shapeRendering="crispEdges" />
+              <text x={M.l - 8} y={y(v) + 4} textAnchor="end" className="tick">{fy(v)}</text>
+            </g>
+          ))}
+          {hv && <rect x={M.l + hover * band} y={M.t} width={band} height={height} style={{ fill: "var(--viz-hover)" }} />}
+          {stacks.map((d, i) => {
+            const x0 = M.l + i * band + (band - bw) / 2;
+            return <g key={d.ym}>{drawStack(d.up, x0, true)}{drawStack(d.down, x0, false)}</g>;
+          })}
+          {months.map((ym, i) => {
+            if (i % every !== 0) return null;
+            const [yy, mm] = ym.split("-");
+            const showYear = yy !== lastYear;
+            lastYear = yy;
+            const cx = M.l + i * band + band / 2;
+            return (
+              <g key={ym}>
+                <text x={cx} y={M.t + height + 16} textAnchor="middle" className="tick">{+mm}月</text>
+                {showYear && <text x={cx} y={M.t + height + 31} textAnchor="middle" className="tick strong">{yy}</text>}
+              </g>
+            );
+          })}
+          {stacks.map((d, i) => (
+            <rect
+              key={d.ym} x={M.l + i * band} y={M.t} width={band} height={height} fill="transparent" tabIndex={0}
+              aria-label={`${d.ym} 合计 ${fmt(d.pos + d.neg)}`}
+              onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} onBlur={() => setHover(null)}
+            />
+          ))}
+        </svg>
+      )}
+      {hv && (
+        <VizTip x={M.l + hover * band + band / 2} y={Math.min(Math.max(y(hv.pos), M.t + 70), M.t + height - 50)} width={width}>
+          <div className="title">{hv.ym.slice(0, 4)} 年 {+hv.ym.slice(5)} 月</div>
+          {series.map((s) => (
+            <div className="row" key={s.key}>
+              <span className="key" style={{ background: s.color }} />
+              <b>{fmt((values[hv.ym] && values[hv.ym][s.key]) || 0)}</b>
+              <span>{s.key}</span>
+            </div>
+          ))}
+          <hr />
+          <div className="row"><span className="key blank" /><b>{fmt(hv.pos + hv.neg)}</b><span>合计</span></div>
+          {extraRows && extraRows(hv.ym).map((r) => (
+            <div className="row" key={r.label}><span className="key blank" /><b>{r.value}</b><span>{r.label}</span></div>
+          ))}
+        </VizTip>
+      )}
+    </div>
+  );
+}
+
+/* 按月表格（图表的表格视图）：每年一个小计，最后总计 */
+function MonthlyTable({ months, series, values, extras = [] }) {
+  const total = (ym) => series.reduce((s, c) => s + ((values[ym] && values[ym][c.key]) || 0), 0);
+  const cols = [
+    ...series.map((s) => ({ label: s.key, get: (ym) => (values[ym] && values[ym][s.key]) || 0 })),
+    { label: "合计", get: total, strong: true },
+    ...extras,
+  ];
+  const years = [...new Set(months.map((m) => m.slice(0, 4)))];
+  const sum = (list, c) => list.reduce((s, ym) => s + c.get(ym), 0);
+  return (
+    <div className="table-wrap">
+      <table className="dense">
+        <thead>
+          <tr><th className="left">月份</th>{cols.map((c) => <th key={c.label}>{c.label}</th>)}</tr>
+        </thead>
+        <tbody>
+          {years.map((yy) => {
+            const ms = months.filter((m) => m.startsWith(yy));
+            return (
+              <React.Fragment key={yy}>
+                {ms.map((ym) => (
+                  <tr key={ym}>
+                    <td className="left">{ym}</td>
+                    {cols.map((c) => <td key={c.label}>{c.strong ? <b>{fmt(c.get(ym))}</b> : fmt(c.get(ym))}</td>)}
+                  </tr>
+                ))}
+                <tr className="subtotal">
+                  <td className="left"><b>{yy} 年合计</b></td>
+                  {cols.map((c) => <td key={c.label}><b>{fmt(sum(ms, c))}</b></td>)}
+                </tr>
+              </React.Fragment>
+            );
+          })}
+          <tr className="subtotal">
+            <td className="left"><b>总计</b></td>
+            {cols.map((c) => <td key={c.label}><b>{fmt(sum(months, c))}</b></td>)}
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/* 按品种排行：横向条，同一种颜色，数值写在条尾 */
+function RankedBars({ rows, limit = 8 }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? rows : rows.slice(0, limit);
+  const max = Math.max(0, ...rows.map((r) => r.value)) || 1;
+  return (
+    <div>
+      <div className="rank">
+        {shown.map((r) => (
+          <div className="rank-row" key={r.key}>
+            <div className="rank-label">
+              <span className="name">{r.label}</span>
+              {r.sub && <span className="sub">{r.sub}</span>}
+            </div>
+            <div className="rank-track">
+              <div className="rank-bar" style={{ width: `${Math.max(0, r.value / max) * 82}%`, background: "var(--viz-s1)" }} />
+              <span className="rank-val">{fmt(r.value)}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+      {rows.length > limit && (
+        <button className="link-btn" onClick={() => setAll(!all)}>{all ? "收起" : `展开全部 ${rows.length} 个品种`}</button>
+      )}
+    </div>
+  );
+}
+
+/* ---------- 每个币种的买入点图：横轴时间、纵轴价格、点的面积 = 数量 ----------
+ * 横向拖动框选可以放大到任意一段时间，双击或点「重置缩放」恢复 */
+function BuyChart({ symbol, batches, sells, cp, avg, diluted, candles, candleStatus, startMs, plan, height = 300, onShowTable, onExpand }) {
+  const [ref, width] = useElementWidth();
+  const svgRef = useRef(null);
+  const [hover, setHover] = useState(null);
+  const [showSells, setShowSells] = useState(true);
+  const [showPrice, setShowPrice] = useState(true);
+  const [zoom, setZoom] = useState(null);   // [t0, t1]：拖动放大后的时间窗口
+  const [drag, setDrag] = useState(null);   // { x0, x1 }：正在拖动的像素位置（用于画选框）
+  const dragRef = useRef(null);             // 同一份拖动位置，事件处理里读它，不依赖重新渲染的时机
+  useEffect(() => { setZoom(null); }, [startMs]);
+  const base = symbol.split("/")[0];
+
+  const buys = useMemo(
+    () => batches.map((b) => ({ kind: "buy", key: b.id, t: tsMs(b), price: b.price, qty: b.qty, rem: b.remaining, when: b.ts || b.date })),
+    [batches]
+  );
+  const sellPts = useMemo(() => {
+    const map = new Map();   // 同一笔卖出被拆到多个批次的，合并回一个点
+    for (const s of sells) {
+      const k = `${tsKey(s)}|${s.sellPrice}`;
+      let m = map.get(k);
+      if (!m) { m = { kind: "sell", key: k, t: tsMs(s), price: s.sellPrice, qty: 0, pnl: 0, unmatched: 0, when: s.ts || s.date }; map.set(k, m); }
+      m.qty += s.qty;
+      if (s.pnl != null) m.pnl += s.pnl; else m.unmatched += s.qty;
+    }
+    return [...map.values()];
+  }, [sells]);
+
+  const PH = height;
+  const M = { l: 52, r: width < 560 ? 96 : 124, t: 12, b: 38 };
+  const plotW = Math.max(0, width - M.l - M.r);
+  const now = Date.now();
+  const baseT0 = startMs != null ? startMs : Math.min(now - 30 * DAY, ...buys.map((p) => p.t), ...sellPts.map((p) => p.t));
+  const [t0, t1] = zoom || [baseT0, now];
+  const inX = (t) => t >= t0 && t <= t1;
+  const vBuys = buys.filter((p) => inX(p.t));
+  const vSells = showSells ? sellPts.filter((p) => inX(p.t)) : [];
+  const vPrice = showPrice && candles ? candles.filter(([t]) => inX(t)) : [];
+  const refs = [
+    avg != null && { key: "avg", name: "持仓均价", v: avg },
+    diluted != null && diluted > 0 && { key: "dil", name: "摊薄成本", v: diluted },
+    cp > 0 && { key: "cp", name: "现价", v: cp },
+    plan && plan.price > 0 && { key: "plan", name: "试算卖出", v: plan.price, dash: "2 3" },
+  ].filter(Boolean);
+  // 放大后纵轴只贴合窗口里的数据；参考线超出范围的就不画（数值在上方卡片里）
+  let ys = [...vBuys, ...vSells].map((p) => p.price).concat(vPrice.map((d) => d[1]));
+  if (!zoom || !ys.length) ys = ys.concat(refs.map((r) => r.v));
+  const lo = ys.length ? Math.min(...ys) : 0, hi = ys.length ? Math.max(...ys) : 1;
+  const sc = niceScale(lo - (hi - lo) * 0.06, hi + (hi - lo) * 0.06, 5, false);
+  const fy = axisFormatter(sc);
+  const R = 13;
+  const xPad = R + 3;   // 左右各留出最大点的半径，时间轴本身不超出「今天」
+  const x = (t) => M.l + xPad + ((t - t0) / (t1 - t0)) * (plotW - 2 * xPad);
+  const invX = (px) => t0 + ((px - M.l - xPad) / (plotW - 2 * xPad)) * (t1 - t0);
+  const y = (v) => M.t + (1 - (v - sc.lo) / (sc.hi - sc.lo)) * PH;
+  const qMax = Math.max(1e-12, ...buys.map((p) => p.qty), ...sellPts.map((p) => p.qty));
+  const rOf = (q) => Math.max(4, R * Math.sqrt(q / qMax));   // 面积和数量成正比，最小 8px
+
+  // 横轴刻度：跨度长按月（1/2/3/6/12 个月一格），短于 75 天按日
+  const xTicks = [];
+  {
+    const span = t1 - t0;
+    const maxTicks = Math.max(2, Math.floor((plotW - 2 * xPad) / 62));
+    const d = new Date(t0);
+    d.setHours(0, 0, 0, 0);
+    if (span > 75 * DAY) {
+      const starts = [];
+      d.setDate(1); d.setMonth(d.getMonth() + 1);
+      while (d.getTime() <= t1) { starts.push(new Date(d)); d.setMonth(d.getMonth() + 1); }
+      const step = [1, 2, 3, 6, 12].find((s) => starts.length / s <= maxTicks) || 12;
+      for (const dt of starts) if (dt.getMonth() % step === 0) xTicks.push({ t: dt.getTime(), label: `${dt.getMonth() + 1}月` });
+    } else {
+      const step = [1, 2, 3, 5, 7, 14].find((s) => span / (s * DAY) <= maxTicks) || 14;
+      d.setDate(d.getDate() + 1);
+      while (d.getTime() <= t1) {
+        if (Math.round(d.getTime() / DAY) % step === 0) xTicks.push({ t: d.getTime(), label: `${d.getMonth() + 1}/${d.getDate()}` });
+        d.setDate(d.getDate() + 1);
+      }
+    }
+  }
+
+  // 参考线标签放在右侧留白里，挨得太近就往下错开并画一条引线
+  const refLabels = refs
+    .filter((r) => r.v >= sc.lo && r.v <= sc.hi)
+    .map((r) => ({ ...r, y0: y(r.v), ly: y(r.v) }))
+    .sort((a, b) => a.ly - b.ly);
+  for (let i = 1; i < refLabels.length; i++) {
+    if (refLabels[i].ly - refLabels[i - 1].ly < 15) refLabels[i].ly = refLabels[i - 1].ly + 15;
+  }
+  const overflow = refLabels.length ? refLabels[refLabels.length - 1].ly - (M.t + PH) : 0;
+  if (overflow > 0) refLabels.forEach((l) => { l.ly -= overflow; });
+
+  const pricePath = vPrice.length > 1
+    ? vPrice.map(([t, c], i) => `${i ? "L" : "M"}${x(t).toFixed(1)},${y(c).toFixed(1)}`).join("")
+    : "";
+  const marks = [
+    ...vBuys.map((p) => ({ p, cx: x(p.t), cy: y(p.price), r: rOf(p.qty) })),
+    ...vSells.map((p) => ({ p, cx: x(p.t), cy: y(p.price), r: rOf(p.qty) })),
+  ];
+
+  const pointer = (e) => {
+    const box = svgRef.current.getBoundingClientRect();
+    return [e.clientX - box.left, e.clientY - box.top];
+  };
+  const clampX = (px) => Math.min(M.l + plotW, Math.max(M.l, px));
+  function hoverAt(px, py) {
+    let best = null, bd = Infinity;
+    for (const m of marks) {
+      const d = Math.hypot(m.cx - px, m.cy - py) - m.r;   // 命中范围 = 点本身再往外 12px
+      if (d < bd) { bd = d; best = m; }
+    }
+    if (best && bd <= 12) { setHover({ type: "mark", m: best }); return; }
+    if (vPrice.length && px >= M.l && px <= M.l + plotW) {
+      const t = invX(px);
+      let near = vPrice[0];
+      for (const d of vPrice) if (Math.abs(d[0] - t) < Math.abs(near[0] - t)) near = d;
+      setHover({ type: "price", d: near });
+      return;
+    }
+    setHover(null);
+  }
+  function onDown(e) {
+    if (e.button !== 0) return;
+    const [px, py] = pointer(e);
+    if (px < M.l || px > M.l + plotW || py < M.t || py > M.t + PH) return;
+    dragRef.current = { x0: px, x1: px };
+    setDrag(dragRef.current);
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {}
+  }
+  function onMove(e) {
+    const [px, py] = pointer(e);
+    if (dragRef.current) {
+      dragRef.current = { x0: dragRef.current.x0, x1: clampX(px) };
+      setDrag(dragRef.current);
+      setHover(null);
+      return;
+    }
+    hoverAt(px, py);
+  }
+  function onUp(e) {
+    const d = dragRef.current;
+    if (!d) return;
+    const [px, py] = pointer(e);
+    const a = Math.min(d.x0, d.x1), b = Math.max(d.x0, d.x1);
+    dragRef.current = null;
+    setDrag(null);
+    if (b - a > 8) {
+      let ta = Math.max(baseT0, invX(a)), tb = Math.min(now, invX(b));
+      if (tb - ta < DAY) { const mid = (ta + tb) / 2; ta = mid - DAY / 2; tb = mid + DAY / 2; }
+      setZoom([ta, tb]);
+    } else {
+      hoverAt(px, py);   // 触屏点一下也能看提示
+    }
+  }
+
+  let tip = null;
+  if (hover && hover.type === "price") {
+    const [t, c] = hover.d;
+    tip = (
+      <VizTip x={x(t)} y={y(c)} width={width}>
+        <div className="tv">{fmtPx(c)}</div>
+        <div>{fmtDate(new Date(t))} 日收盘价</div>
+      </VizTip>
+    );
+  } else if (hover && hover.type === "mark") {
+    const { p, cx, cy } = hover.m;
+    if (p.kind === "buy") {
+      const sold = p.qty - p.rem;
+      tip = (
+        <VizTip x={cx} y={cy} width={width}>
+          <div className="tv">{fmtPx(p.price)}</div>
+          <div>{p.when.slice(0, 16)} 买入</div>
+          <div>数量 <b>{fmtQty(p.qty)}</b> {base} · 金额 <b>{fmt(p.qty * p.price)}</b> USDT</div>
+          <div>{p.rem <= 1e-12 ? "已全部卖出" : sold > 1e-12 ? `仍持有 ${fmtQty(p.rem)}，已卖出 ${fmtQty(sold)}` : "全部仍持有"}</div>
+          {cp > 0 && p.rem > 1e-12 && <div>现价相对买入价 <PnlNum value={(cp / p.price - 1) * 100} suffix="%" /></div>}
+          {plan && plan.ids.has(p.key) && <div>试算会卖出这一批</div>}
+        </VizTip>
+      );
+    } else {
+      tip = (
+        <VizTip x={cx} y={cy} width={width}>
+          <div className="tv">{fmtPx(p.price)}</div>
+          <div>{p.when.slice(0, 16)} 卖出</div>
+          <div>数量 <b>{fmtQty(p.qty)}</b> {base} · 金额 <b>{fmt(p.qty * p.price)}</b> USDT</div>
+          <div>
+            实现盈亏 <PnlNum value={p.pnl} suffix=" USDT" />
+            {p.unmatched > 1e-12 ? `（另有 ${fmtQty(p.unmatched)} 未关联）` : ""}
+          </div>
+        </VizTip>
+      );
+    }
+  }
+
+  const priceNote = candles ? "" : candleStatus === "loading" ? "（加载中…）" : candleStatus === "failed" ? "（获取失败）" : "";
+  return (
+    <div>
+      <div className="viz-legend">
+        <span className="item"><span className="swatch dot" style={{ background: "var(--viz-s1)" }} />仍持有</span>
+        <span className="item"><span className="swatch dot" style={{ background: "var(--viz-sold)" }} />已卖出部分</span>
+        <button type="button" className={"item" + (showSells ? "" : " off")} aria-pressed={showSells} onClick={() => setShowSells(!showSells)}>
+          <svg width="11" height="10" aria-hidden="true"><path d="M0.5,0.5L10.5,0.5L5.5,9.5Z" style={{ fill: "var(--viz-s2)" }} /></svg>卖出
+        </button>
+        <button type="button" className={"item" + (showPrice ? "" : " off")} aria-pressed={showPrice} onClick={() => setShowPrice(!showPrice)}>
+          <span className="swatch line" style={{ background: "var(--viz-price)" }} />日收盘价{priceNote}
+        </button>
+        {plan && <span className="item"><span className="swatch ring" />试算会卖出的批次</span>}
+        <span className="item">{zoom ? `已放大：${fmtDate(new Date(t0))} ~ ${fmtDate(new Date(t1))}` : "点越大 = 数量越多 · 在图上横向拖动可放大"}</span>
+        {zoom && <button type="button" className="link-btn" onClick={() => setZoom(null)}>重置缩放</button>}
+        <span className="spacer" />
+        {onExpand && <button type="button" className="link-btn" onClick={onExpand}>全屏查看 ⤢</button>}
+        {onShowTable && <button type="button" className="link-btn" onClick={onShowTable}>表格查看 →</button>}
+      </div>
+      <div className="viz" ref={ref}>
+        {width > 0 && (
+          <svg
+            ref={svgRef} width={width} height={M.t + PH + M.b} role="img"
+            aria-label={`${symbol} 买入点：${vBuys.length} 笔买入、${vSells.length} 笔卖出${avg != null ? `，持仓均价 ${fmtPx(avg)}` : ""}`}
+            style={{ touchAction: "pan-y", cursor: drag ? "col-resize" : "crosshair" }}
+            onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
+            onPointerCancel={() => { dragRef.current = null; setDrag(null); }}
+            onPointerLeave={() => { if (!dragRef.current) setHover(null); }}
+            onDoubleClick={() => setZoom(null)}
+          >
+            <defs>
+              <clipPath id={`clip-${base}-${PH}`}><rect x={M.l} y={M.t} width={plotW} height={PH} /></clipPath>
+            </defs>
+            {sc.ticks.map((v) => (
+              <g key={v}>
+                <line x1={M.l} x2={M.l + plotW} y1={y(v)} y2={y(v)} stroke="var(--viz-grid)" shapeRendering="crispEdges" />
+                <text x={M.l - 8} y={y(v) + 4} textAnchor="end" className="tick">{fy(v)}</text>
+              </g>
+            ))}
+            <line x1={M.l} x2={M.l + plotW} y1={M.t + PH} y2={M.t + PH} stroke="var(--viz-axis)" shapeRendering="crispEdges" />
+            {xTicks.map((tk, i) => {
+              const yr = new Date(tk.t).getFullYear();
+              const showYear = i === 0 || new Date(xTicks[i - 1].t).getFullYear() !== yr;
+              return (
+                <g key={tk.t}>
+                  <text x={x(tk.t)} y={M.t + PH + 16} textAnchor="middle" className="tick">{tk.label}</text>
+                  {showYear && <text x={x(tk.t)} y={M.t + PH + 31} textAnchor="middle" className="tick strong">{yr}</text>}
+                </g>
+              );
+            })}
+            {refLabels.map((r) => (
+              <g key={r.key}>
+                <line x1={M.l} x2={M.l + plotW} y1={r.y0} y2={r.y0} stroke="var(--viz-ink2)" strokeWidth="1.5" strokeDasharray={r.dash || "6 4"} />
+                {Math.abs(r.ly - r.y0) > 1 && (
+                  <line x1={M.l + plotW} y1={r.y0} x2={M.l + plotW + 6} y2={r.ly} stroke="var(--viz-ink2)" strokeWidth="1" />
+                )}
+                <text x={M.l + plotW + 8} y={r.ly + 4} className="ref-label">{r.name} <tspan className="num">{fmtPx(r.v)}</tspan></text>
+              </g>
+            ))}
+            {pricePath && (
+              <path d={pricePath} fill="none" stroke="var(--viz-price)" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" clipPath={`url(#clip-${base}-${PH})`} />
+            )}
+            {[...vBuys].sort((a, b) => b.qty - a.qty).map((p) => {
+              const cx = x(p.t), cy = y(p.price), r = rOf(p.qty);
+              const full = p.rem >= p.qty - 1e-12;
+              const rIn = p.rem > 1e-12 && !full ? Math.min(r, Math.max(2.5, R * Math.sqrt(p.rem / qMax))) : 0;
+              return (
+                <g key={p.key}>
+                  <circle cx={cx} cy={cy} r={r} style={{ fill: full ? "var(--viz-s1)" : "var(--viz-sold)" }} stroke="var(--viz-surface)" strokeWidth="2" />
+                  {rIn > 0 && <circle cx={cx} cy={cy} r={rIn} style={{ fill: "var(--viz-s1)" }} />}
+                </g>
+              );
+            })}
+            {plan && vBuys.filter((p) => plan.ids.has(p.key)).map((p) => (
+              <circle key={`plan-${p.key}`} cx={x(p.t)} cy={y(p.price)} r={rOf(p.qty) + 3} fill="none" style={{ stroke: "var(--viz-s2)" }} strokeWidth="2" />
+            ))}
+            {vSells.map((p) => {
+              const cx = x(p.t), cy = y(p.price), s = rOf(p.qty) * 2.4, h = s * 0.866;
+              return (
+                <path
+                  key={p.key} d={`M${cx - s / 2},${cy - h / 3}L${cx + s / 2},${cy - h / 3}L${cx},${cy + (2 * h) / 3}Z`}
+                  style={{ fill: "var(--viz-s2)" }} stroke="var(--viz-surface)" strokeWidth="2" strokeLinejoin="round"
+                />
+              );
+            })}
+            {hover && hover.type === "mark" && (
+              <circle cx={hover.m.cx} cy={hover.m.cy} r={hover.m.r + 4} fill="none" stroke="var(--viz-ink)" strokeWidth="1.5" />
+            )}
+            {hover && hover.type === "price" && (
+              <g>
+                <line x1={x(hover.d[0])} x2={x(hover.d[0])} y1={M.t} y2={M.t + PH} stroke="var(--viz-axis)" />
+                <circle cx={x(hover.d[0])} cy={y(hover.d[1])} r="4" style={{ fill: "var(--viz-price)" }} stroke="var(--viz-surface)" strokeWidth="2" />
+              </g>
+            )}
+            {drag && Math.abs(drag.x1 - drag.x0) > 1 && (
+              <rect
+                x={Math.min(drag.x0, drag.x1)} y={M.t} width={Math.abs(drag.x1 - drag.x0)} height={PH}
+                style={{ fill: "var(--viz-s1)", fillOpacity: 0.08, stroke: "var(--viz-s1)", strokeOpacity: 0.4 }}
+              />
+            )}
+          </svg>
+        )}
+        {tip}
+      </div>
+    </div>
+  );
+}
+
+/* ---------- 止盈试算：输入卖出价看能赚多少；卖出永远先扣买入价最低的批次 ----------
+ * fixedSymbol：持仓卡里固定一个币；symbols：台账里可选币种
+ * onPlan：把试算结果（卖出价 + 会扣到的批次）告诉图表去高亮 */
+function SellPlanner({ fixedSymbol, symbols, batches, prices, onRecord, onPlan, collapsible }) {
+  const [pick, setPick] = useState("");
+  const symbol = fixedSymbol || (symbols && symbols.includes(pick) ? pick : (symbols && symbols[0]) || "");
+  const base = symbol.split("/")[0];
+  const cp = parseFloat(prices[symbol]);
+  const [open, setOpen] = useState(!collapsible);
+  const [price, setPrice] = useState("");
+  const [qty, setQty] = useState("");
+  const [date, setDate] = useState(today());
+  const [done, setDone] = useState("");
+  const [allLegs, setAllLegs] = useState(false);
+
+  const held = useMemo(() => batches.filter((b) => b.symbol === symbol && !isClosed(b)), [batches, symbol]);
+  const holdQty = held.reduce((s, b) => s + b.remaining, 0);
+  const holdCost = held.reduce((s, b) => s + b.price * b.remaining, 0);
+  const avgAll = holdQty > 1e-12 ? holdCost / holdQty : null;
+  const minBuy = held.length ? Math.min(...held.map((b) => b.price)) : null;
+  // 在价格 p 卖出时，所有买入价低于 p 的批次（= 盈利筹码）
+  const profitAt = (p) => {
+    let q = 0, cost = 0, n = 0;
+    for (const b of held) if (b.price < p) { q += b.remaining; cost += b.price * b.remaining; n++; }
+    return { q, cost, n, pnl: p * q - cost };
+  };
+
+  const P = parseFloat(price) > 0 ? parseFloat(price) : cp > 0 ? cp : 0;
+  const prof = profitAt(P);
+  const autoQty = qty.trim() === "";
+  const Q = autoQty ? prof.q : parseFloat(qty);
+  const sim = useMemo(() => {
+    if (!(P > 0) || !(Q > 0) || !symbol) return null;
+    return simulateSell(batches, {
+      id: "plan", symbol, date, ts: date === today() ? fmtDateTime(new Date()) : undefined,
+      sellPrice: P, qty: round10(Q), batchId: null, buyPrice: null, pnl: null, roi: null,
+    });
+  }, [batches, symbol, P, Q, date]);
+
+  const planKey = open && sim && sim.legs.length ? `${P}|${sim.legs.map((l) => l.batchId).join(",")}` : "";
+  useEffect(() => {
+    if (onPlan) onPlan(planKey ? { price: P, ids: new Set(sim.legs.map((l) => l.batchId)) } : null);
+  }, [planKey]);
+
+  const ladder = useMemo(() => {
+    if (!(cp > 0) || !held.length) return [];
+    const lv = [[cp, "现价"], [cp * 1.05, "现价 +5%"], [cp * 1.1, "现价 +10%"], [cp * 1.2, "现价 +20%"], [cp * 1.3, "现价 +30%"]];
+    if (avgAll && avgAll > cp * 1.02) lv.push([avgAll, "回到持仓均价"]);
+    return lv.sort((a, b) => a[0] - b[0]).map(([p, tag]) => {
+      const r = profitAt(p);
+      const afterQty = holdQty - r.q;
+      return { p, tag, ...r, roi: r.cost > 0 ? (r.pnl / r.cost) * 100 : 0, afterAvg: afterQty > 1e-12 ? (holdCost - r.cost) / afterQty : null };
+    });
+  }, [held, cp]);
+
+  function record() {
+    const sellQty = round10(Q);
+    const msg = `确认记录：${date} 以 ${fmtPx(P)} 卖出 ${fmtQty(sellQty)} ${base}？\n` +
+      `将自动扣减 ${sim.legs.length} 个批次（买入价从低到高），实现盈亏 ${signed(sim.pnl)} USDT` +
+      (sim.unmatched > 1e-12 ? `\n另有 ${fmtQty(sim.unmatched)} ${base} 没有可扣的批次，记为「未关联」` : "");
+    if (!confirm(msg)) return;
+    onRecord({
+      symbol, date, ts: date === today() ? fmtDateTime(new Date()) : undefined,
+      sellPrice: P, qty: sellQty, batchId: null, buyPrice: null, pnl: null, roi: null,
+    });
+    setDone(`已记录：${date} 以 ${fmtPx(P)} 卖出 ${fmtQty(sellQty)} ${base}，扣减了 ${sim.legs.length} 个批次，实现盈亏 ${signed(sim.pnl)} USDT。可在「台账」里核对。`);
+    setQty("");
+    setPrice("");
+  }
+
+  const lossLegs = sim ? sim.legs.filter((l) => l.pnl < 0).length : 0;
+  const afterQty = sim ? holdQty - sim.sold : holdQty;
+  const afterAvg = sim && afterQty > 1e-12 ? (holdCost - sim.cost) / afterQty : null;
+  const legsShown = sim ? (allLegs ? sim.legs : sim.legs.slice(0, 6)) : [];
+
+  const summaryLine = !held.length ? `${symbol} 目前没有持仓` : !(cp > 0) ? "先在「当前行情参考价」里填上现价" : (
+    <>
+      按现价 <b>{fmtPx(cp)}</b> 卖出：盈利筹码 <b>{fmtQty(profitAt(cp).q)}</b> {base}（{profitAt(cp).n} 批），
+      全部卖出可赚 <b><PnlNum value={profitAt(cp).pnl} suffix=" USDT" /></b>
+    </>
+  );
+
+  return (
+    <div className={collapsible ? "planner" : ""}>
+      {collapsible && (
+        <div className="planner-head">
+          <span className="t">止盈试算</span>
+          <span className="hint">卖出先扣买入价最低的批次，再一批批往上扣；按全部持仓计算，不受上面时间范围影响</span>
+          <span className="spacer" />
+          <button type="button" className="link-btn" onClick={() => setOpen(!open)}>{open ? "收起" : "展开试算"}</button>
+        </div>
+      )}
+      {collapsible && !open ? (
+        <div className="planner-sum">{summaryLine}</div>
+      ) : (
+        <>
+          {ladder.length > 0 && (
+            <>
+              <div className="section-label">价格阶梯：卖在不同价格时，把所有盈利筹码卖掉能赚多少（点一行就用这个价试算）</div>
+              <div className="table-wrap">
+                <table className="dense ladder">
+                  <thead>
+                    <tr>
+                      <th className="left">如果卖在</th><th>可盈利卖出</th><th>全部卖出可赚</th><th>收益率</th><th>卖出后剩余持仓均价</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ladder.map((r) => (
+                      <tr key={r.tag} className={Math.abs(r.p - P) < 0.005 ? "on" : ""} onClick={() => { setPrice(String(+r.p.toFixed(2))); setQty(""); setDone(""); }}>
+                        <td className="left"><b>{fmtPx(r.p)}</b> <span className="hint">{r.tag}</span></td>
+                        <td>{r.n ? `${fmtQty(r.q)} ${base}（${r.n} 批）` : "--"}</td>
+                        <td>{r.n ? <PnlNum value={r.pnl} suffix=" USDT" /> : "--"}</td>
+                        <td>{r.n ? <PnlNum value={r.roi} suffix="%" /> : "--"}</td>
+                        <td>{r.afterAvg == null ? "全部卖完" : fmt(r.afterAvg)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+
+          <div className="section-label">自定义试算</div>
+          <div className="add-form">
+            {symbols && (
+              <div className="field">
+                <label>标的</label>
+                <select value={symbol} onChange={(e) => { setPick(e.target.value); setPrice(""); setQty(""); setDone(""); }}>
+                  {symbols.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+              </div>
+            )}
+            <div className="field">
+              <label>卖出价（USDT）</label>
+              <input type="number" min="0" step="any" value={price} placeholder={cp > 0 ? `现价 ${cp}` : "卖出价"} onChange={(e) => { setPrice(e.target.value); setDone(""); }} />
+            </div>
+            <div className="field">
+              <label>卖出数量（{base || "币"}）</label>
+              <input type="number" min="0" step="any" value={qty} placeholder={`留空 = 盈利部分 ${fmtQty(prof.q)}`} style={{ width: 170 }} onChange={(e) => { setQty(e.target.value); setDone(""); }} />
+            </div>
+            <div className="field">
+              <label>快捷数量</label>
+              <span className="qty-presets">
+                <button type="button" className={"chip" + (autoQty ? " active" : "")} onClick={() => setQty("")}>盈利部分</button>
+                {[25, 50, 100].map((pct) => (
+                  <button key={pct} type="button" className="chip" onClick={() => setQty(String(+(holdQty * pct / 100).toFixed(8)))}>
+                    {pct === 100 ? "全部持仓" : `持仓 ${pct}%`}
+                  </button>
+                ))}
+              </span>
+            </div>
+            <div className="field">
+              <label>卖出日期</label>
+              <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            </div>
+          </div>
+
+          {sim ? (
+            <div className="planner-box">
+              <div>
+                以 <b>{fmtPx(P)}</b> 卖出 <b>{fmtQty(Q)}</b> {base}{autoQty ? "（盈利部分）" : ""}：
+                收入 {fmt(P * sim.sold)} · 成本 {fmt(sim.cost)} · 盈利 <b><PnlNum value={sim.pnl} suffix=" USDT" /></b>（<PnlNum value={sim.roi} suffix="%" />）
+              </div>
+              {lossLegs > 0 && <div className="warn">其中 {lossLegs} 批买入价高于卖出价，这部分是亏损卖出</div>}
+              {sim.unmatched > 1e-12 && <div className="warn">超出可扣的持仓 {fmtQty(sim.unmatched)} {base}，这部分没有对应批次，会记为「未关联」</div>}
+              <div className="table-wrap">
+                <table className="dense">
+                  <thead>
+                    <tr><th className="left">会扣减的批次（买入日期）</th><th>买入价</th><th>扣减数量</th><th>扣后剩余</th><th>盈亏</th><th>收益率</th></tr>
+                  </thead>
+                  <tbody>
+                    {legsShown.map((l) => (
+                      <tr key={l.batchId}>
+                        <td className="left">{l.batch ? l.batch.date : "--"}</td>
+                        <td>{fmt(l.buyPrice)}</td>
+                        <td>{fmtQty(l.qty)}</td>
+                        <td>{l.after <= 1e-12 ? "清空" : fmtQty(l.after)}</td>
+                        <td><PnlNum value={l.pnl} /></td>
+                        <td><PnlNum value={l.roi} suffix="%" /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {sim.legs.length > 6 && (
+                <button type="button" className="link-btn" style={{ padding: 0 }} onClick={() => setAllLegs(!allLegs)}>
+                  {allLegs ? "收起" : `展开全部 ${sim.legs.length} 批`}
+                </button>
+              )}
+              <div>
+                卖出后剩余 <b>{fmtQty(Math.max(0, afterQty))}</b> {base}
+                {afterAvg != null && <>，持仓均价 <b>{fmt(afterAvg)}</b>（现在 {fmt(avgAll)}）</>}
+              </div>
+              <div className="record-row">
+                <button type="button" className="btn primary" onClick={record}>已在交易所卖出，记录这笔</button>
+                <span className="hint">按上面的明细自动扣减对应批次；以后导入的账单里有这笔，会用账单的成交记录替换</span>
+              </div>
+            </div>
+          ) : (
+            <div className="planner-box muted">
+              {!held.length
+                ? `${symbol || "这个币"} 目前没有持仓`
+                : !(P > 0)
+                ? "填一个卖出价开始试算"
+                : `在 ${fmtPx(P)} 卖出没有盈利的批次（最低买入价 ${fmtPx(minBuy)}）。可以手动填数量，看亏损卖出的情况`}
+            </div>
+          )}
+          {done && <div className="ok-msg">{done}</div>}
+        </>
+      )}
+    </div>
+  );
+}
+
+function Kpi({ label, value, sub, big }) {
+  return (
+    <div>
+      <div className="k">{label}</div>
+      <div className={"v" + (big ? "" : " small")}>{value}</div>
+      {sub && <div className="s">{sub}</div>}
+    </div>
+  );
+}
+
+/* ---------- 持仓页：每个币种一张卡（汇总数字 + 买入点图 + 止盈试算） ---------- */
+function SymbolCard({ symbol, batches, sells, prices, start, candles, candleStatus, onShowTable, onRecordSell }) {
+  const [plan, setPlan] = useState(null);
+  const [expanded, setExpanded] = useState(false);
+  const base = symbol.split("/")[0];
+  const cp = parseFloat(prices[symbol]);
+  const m = useMemo(() => cohortStats(batches, sells, start), [batches, sells, start]);
+  const holding = m.hold > 1e-12;
+  const fPnl = !holding ? 0 : cp > 0 ? cp * m.hold - m.holdCost : null;
+  const fRoi = holding && cp > 0 ? (cp / m.avg - 1) * 100 : null;
+  const total = fPnl == null ? null : fPnl + m.realized;
+
+  const chart = (h, inModal) => (
+    <BuyChart
+      symbol={symbol} batches={batches} sells={sells} cp={cp} avg={m.avg} diluted={m.diluted}
+      candles={candles} candleStatus={candleStatus} startMs={start ? start.ms : null} plan={plan} height={h}
+      onShowTable={() => { setExpanded(false); onShowTable(symbol); }}
+      onExpand={inModal ? null : () => setExpanded(true)}
+    />
+  );
+
+  return (
+    <div className="card">
+      <h2>
+        {symbol}
+        <span className="hint">
+          现价 {cp > 0 ? fmt(cp) : "--"} · {start ? `${start.date} 起买入 ${m.n} 批（全部 ${m.nAll} 批）` : `共 ${m.nAll} 批`}，其中持有中 {m.open} 批
+        </span>
+      </h2>
+      {m.n === 0 ? (
+        <div className="empty" style={{ padding: "6px 0 18px" }}>这段时间没有买入</div>
+      ) : (
+        <div className="kv">
+          <Kpi big label="持有数量" value={<>{fmtQty(m.hold)} <span className="unit">{base}</span></>} sub={`持有中 ${m.open}/${m.n} 批`} />
+          <Kpi big label="持仓均价" value={m.avg == null ? "--" : fmt(m.avg)} sub={`持仓成本 ${fmt(m.holdCost)} USDT`} />
+          <Kpi label="摊薄成本" value={m.diluted == null ? "--" : m.diluted <= 0 ? "已回本" : fmt(m.diluted)} sub="扣除已实现盈亏后的回本价" />
+          <Kpi label={start ? "期间买入均价" : "历史买入均价"} value={m.buyAvg == null ? "--" : fmt(m.buyAvg)} sub={`${m.n} 笔 · 共 ${fmt(m.buyCost)} USDT`} />
+          <Kpi label="浮动盈亏" value={fPnl == null ? "--" : <PnlNum value={fPnl} suffix=" USDT" />} />
+          <Kpi label="浮动收益率" value={fRoi == null ? "--" : <PnlNum value={fRoi} suffix="%" />} />
+          <Kpi label="已实现盈亏" value={<PnlNum value={m.realized} suffix=" USDT" />} sub={start ? "这些批次已卖出部分的盈亏" : "全部卖出记录"} />
+          <Kpi
+            label="总盈亏（浮动 + 已实现）"
+            value={total == null ? "--" : <PnlNum value={total} suffix=" USDT" />}
+            sub={total != null && m.buyCost > 0 ? <>占买入金额 <PnlNum value={(total / m.buyCost) * 100} suffix="%" /></> : null}
+          />
+        </div>
+      )}
+      {chart(300, false)}
+      <SellPlanner fixedSymbol={symbol} batches={batches} prices={prices} onRecord={onRecordSell} onPlan={setPlan} collapsible />
+      {expanded && (
+        <ChartModal title={`${symbol} 买入点`} onClose={() => setExpanded(false)}>
+          {chart(Math.max(320, window.innerHeight - 260), true)}
+        </ChartModal>
+      )}
+    </div>
+  );
+}
+
+function HoldingsTab({ batches, sells, prices, stats, range, setRange, onShowTable, onRecordSell }) {
+  const start = useMemo(() => rangeStart(range), [range]);
+  const symbols = useMemo(() => [...new Set(batches.map((b) => b.symbol))].sort(), [batches]);
+  const bySym = useMemo(() => {
+    const out = {};
+    for (const sym of symbols) out[sym] = { b: batches.filter((x) => x.symbol === sym), s: sells.filter((x) => x.symbol === sym) };
+    return out;
+  }, [symbols, batches, sells]);
+  const needs = useMemo(() => symbols.map((sym) => {
+    const ts = [...bySym[sym].b, ...bySym[sym].s].map(tsMs);
+    return [sym, Math.floor((Math.min(...ts) - 20 * DAY) / DAY) * DAY];
+  }), [symbols, bySym]);
+  const [candles, candleStatus] = useDailyCloses(needs);
+
+  const sum = useMemo(() => {
+    const a = { n: 0, buyCost: 0, holdCost: 0, realized: 0, float: 0, hasPx: false };
+    for (const sym of symbols) {
+      const m = cohortStats(bySym[sym].b, bySym[sym].s, start);
+      const cp = parseFloat(prices[sym]);
+      a.n += m.n; a.buyCost += m.buyCost; a.holdCost += m.holdCost; a.realized += m.realized;
+      if (m.hold > 1e-12 && cp > 0) { a.float += cp * m.hold - m.holdCost; a.hasPx = true; }
+    }
+    return a;
+  }, [symbols, bySym, start, prices]);
+  const ff = periodFeeFunding(stats, start);
+  const ffCell = (v) => (!ff ? "--" : ff.missing ? <span className="hint">需重新导入账单</span> : v == null ? "--" : <PnlNum value={-v} />);
+
+  if (!symbols.length) {
+    return <div className="card"><div className="empty">暂无买入记录。点右上角「导入欧易账单 CSV」，或在「台账」页手动记一笔买入</div></div>;
+  }
+  return (
+    <div>
+      <div className="range-row">
+        <span>统计范围</span>
+        {RANGES.map(([k, label]) => (
+          <button key={k} type="button" className={"chip" + (range === k ? " active" : "")} aria-pressed={range === k} onClick={() => setRange(k)}>{label}</button>
+        ))}
+        <span className="range-note">
+          {start ? `${start.date} 至今，只统计这段时间买入的批次` : "全部记录"} · 买入 {sum.n} 笔 · 金额单位 USDT
+        </span>
+      </div>
+      <div className="summary">
+        <div className="item"><div className="label">{start ? "期间买入金额" : "累计买入金额"}</div><div className="value">{fmt(sum.buyCost)}</div></div>
+        <div className="item"><div className="label">持仓成本（剩余部分）</div><div className="value">{fmt(sum.holdCost)}</div></div>
+        <div className="item"><div className="label">浮动盈亏（按现价）</div><div className="value">{sum.hasPx ? <PnlNum value={sum.float} /> : "--"}</div></div>
+        <div className="item"><div className="label">已实现盈亏（现货）</div><div className="value"><PnlNum value={sum.realized} /></div></div>
+        <div className="item"><div className="label">手续费（已扣返现）</div><div className="value">{ffCell(ff && ff.fee)}</div></div>
+        <div className="item"><div className="label">资金费（净）</div><div className="value">{ffCell(ff && ff.fund)}</div></div>
+      </div>
+      {symbols.map((sym) => {
+        const c = candles[sym];
+        return (
+          <SymbolCard
+            key={sym} symbol={sym} batches={bySym[sym].b} sells={bySym[sym].s} prices={prices} start={start}
+            candles={c && c.data} candleStatus={candleStatus[sym]} onShowTable={onShowTable} onRecordSell={onRecordSell}
+          />
+        );
+      })}
+      <div className="note" style={{ margin: "-6px 4px 18px" }}>
+        选了时间范围后，上面的数字只统计这段时间内买入的批次：持仓均价、浮动盈亏看其中还没卖掉的部分，已实现盈亏是这些批次已卖出部分的盈亏；
+        手续费、资金费按自然月累加（全部品种）。持仓均价 = 仍持有批次的加权平均买入价；摊薄成本 = (持仓成本 − 已实现盈亏) ÷ 持有数量。
+        以上均不含手续费。图里蓝点外圈的灰色 = 这一批已经卖掉的部分；止盈试算始终按全部持仓计算。
+      </div>
+    </div>
+  );
+}
+
+/* ---------- 手续费页、资金费页 ---------- */
+const FEE_SERIES = [
+  { key: "U本位合约", color: "var(--viz-s1)" },
+  { key: "币本位合约", color: "var(--viz-s2)" },
+  { key: "现货/杠杆", color: "var(--viz-s3)" },
+];
+const feeGroupOf = (cat) => (cat.startsWith("U本位") ? "U本位合约" : cat.startsWith("币本位") ? "币本位合约" : "现货/杠杆");
+const FUND_SERIES = [
+  { key: "BTC 合约", color: "var(--viz-s1)" },
+  { key: "ETH 合约", color: "var(--viz-s2)" },
+  { key: "其他币种", color: "var(--viz-s3)" },
+];
+const fundGroupOf = (inst) => (inst.startsWith("BTC-") ? "BTC 合约" : inst.startsWith("ETH-") ? "ETH 合约" : "其他币种");
+
+/* 把按品种的月度数据汇总成图表分组；账单里付出是负数，这里翻成正数 */
+function groupMonthly(t, f, field, groupOf) {
+  const meta = {};
+  for (const I of (t && t.byInst) || []) meta[I.key || I.inst] = I;
+  const keys = [...Object.keys((t && t.monthly) || {}), ...Object.keys((f && f.monthly) || {})].sort();
+  const months = keys.length ? monthRange(keys[0], keys[keys.length - 1]) : [];
+  const values = {};
+  for (const [ym, m] of Object.entries((t && t.monthly) || {})) {
+    const row = (values[ym] = values[ym] || {});
+    for (const [k, v] of Object.entries(m[field] || {})) {
+      const g = groupOf(meta[k] || { cat: "", inst: k.split("|").pop() });
+      row[g] = (row[g] || 0) - v;
+    }
+  }
+  return { months, values };
+}
+
+function NeedReimport() {
+  return (
+    <div className="notice">
+      当前数据是旧版本导入的，缺少按月统计，所以画不出图。点右上角「导入欧易账单 CSV」把两个账单重新导入一次即可（手动记录不受影响）。
+    </div>
+  );
+}
+
+function FeesTab({ stats }) {
+  const [view, setView] = useState("chart");
+  const t = stats && stats.trading, f = stats && stats.funding;
+  if (!t && !f) {
+    return <div className="card"><h2>手续费</h2><div className="empty">导入欧易「统一交易账单」后统计手续费；同时导入「资金账单」可计入手续费返现</div></div>;
+  }
+  const tot = feeTotals(stats);
+  const { months, values } = groupMonthly(t, f, "fee", (I) => feeGroupOf(I.cat));
+  const rebate = (f && f.monthly) || {};
+  const monthTotal = (ym) => FEE_SERIES.reduce((s, g) => s + ((values[ym] && values[ym][g.key]) || 0), 0);
+  const cats = t ? Object.entries(t.fee.byCat).sort((a, b) => a[1] - b[1]) : [];
+  const rows = t
+    ? t.byInst.filter((I) => I.fee).map((I) => ({
+        key: I.key || I.inst, label: I.inst, value: -I.fee,
+        sub: I.cat + (I.coin && I.coinFee ? ` · 扣 ${fmtQty(-I.coinFee)} ${I.coin}` : ""),
+      })).sort((a, b) => b.value - a.value)
+    : [];
+  const range = t ? `${t.range[0].slice(0, 10)} ~ ${t.range[1].slice(0, 10)}` : "";
+
+  return (
+    <div className="card">
+      <h2>手续费 <span className="hint">{t ? `统一交易账单 ${range} · 全部品种（含合约）· 按扣费当时价格折合 USDT` : "仅资金账单"}</span></h2>
+      <div className="fee-tiles">
+        <div className="fee-tile">
+          <div className="label">已付手续费</div>
+          <div className="value">{t ? `${fmt(tot.fee)} USDT` : "--"}</div>
+          {t && <div className="sub">{cats.map(([c, v]) => `${c} ${fmt(-v)}`).join(" · ")}</div>}
+        </div>
+        <div className="fee-tile">
+          <div className="label">手续费返现</div>
+          <div className="value">{f ? `${fmt(tot.rebate)} USDT` : "--"}</div>
+          <div className="sub">{f ? `资金账单里 ${f.count} 笔返现` : "导入资金账单后计入"}</div>
+        </div>
+        <div className="fee-tile total">
+          <div className="label">净手续费</div>
+          <div className="value">{fmt(tot.fee - tot.rebate)} USDT</div>
+          <div className="sub">= 已付手续费 − 返现{tot.interest >= 0.005 ? `（另有杠杆借币利息 ${fmt(tot.interest)}）` : ""}</div>
+        </div>
+      </div>
+
+      <div className="chart-head">
+        <span className="t">每月手续费<span className="hint">悬停看每月明细与返现</span></span>
+        <Seg value={view} options={[["chart", "图表"], ["table", "表格"]]} onChange={setView} />
+      </div>
+      {t && !t.monthly ? <NeedReimport /> : view === "chart" ? (
+        <>
+          <SeriesLegend series={FEE_SERIES} />
+          <MonthlyStackChart
+            months={months} series={FEE_SERIES} values={values} ariaLabel="每月已付手续费，按合约类型堆叠"
+            extraRows={(ym) => (f ? [
+              { label: "返现", value: `−${fmt(rebate[ym] || 0)}` },
+              { label: "净手续费", value: fmt(monthTotal(ym) - (rebate[ym] || 0)) },
+            ] : [])}
+          />
+        </>
+      ) : (
+        <MonthlyTable
+          months={months} series={FEE_SERIES} values={values}
+          extras={f ? [
+            { label: "返现", get: (ym) => rebate[ym] || 0 },
+            { label: "净手续费", get: (ym) => monthTotal(ym) - (rebate[ym] || 0), strong: true },
+          ] : []}
+        />
+      )}
+
+      {rows.length > 0 && (
+        <>
+          <div className="chart-head"><span className="t">按品种：已付手续费<span className="hint">币本位合约的手续费直接扣币</span></span></div>
+          <RankedBars rows={rows} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function FundingTab({ stats }) {
+  const [view, setView] = useState("chart");
+  const t = stats && stats.trading;
+  if (!t) {
+    return <div className="card"><h2>资金费</h2><div className="empty">导入欧易「统一交易账单」后统计合约资金费</div></div>;
+  }
+  const tot = feeTotals(stats);
+  const { months, values } = groupMonthly(t, null, "fund", (I) => fundGroupOf(I.inst));
+  const rows = t.byInst.filter((I) => I.fundPaid || I.fundRecv).map((I) => ({
+    key: I.key || I.inst, label: I.inst, value: -(I.fundPaid + I.fundRecv),
+    sub: `${I.cat} · 付 ${fmt(-I.fundPaid)} · 收 ${fmt(I.fundRecv)}` + (I.coin && I.coinFund ? ` · 净扣 ${fmtQty(-I.coinFund)} ${I.coin}` : ""),
+  })).sort((a, b) => b.value - a.value);
+  const range = `${t.range[0].slice(0, 10)} ~ ${t.range[1].slice(0, 10)}`;
+
+  return (
+    <div className="card">
+      <h2>资金费 <span className="hint">统一交易账单 {range} · 全部永续合约 · 按结算当时价格折合 USDT</span></h2>
+      <div className="fee-tiles">
+        <div className="fee-tile total">
+          <div className="label">资金费净支出</div>
+          <div className="value">{fmt(tot.fundNet)} USDT</div>
+          <div className="sub">= 支出 − 收入</div>
+        </div>
+        <div className="fee-tile">
+          <div className="label">支出</div>
+          <div className="value">{fmt(-t.funding.paid)} USDT</div>
+          <div className="sub">持仓方向和资金费率同号时付出</div>
+        </div>
+        <div className="fee-tile">
+          <div className="label">收入</div>
+          <div className="value">{fmt(t.funding.recv)} USDT</div>
+          <div className="sub">资金费率为负时多头收钱</div>
+        </div>
+        <div className="fee-tile">
+          <div className="label">近 30 天净支出</div>
+          <div className="value">{fmt(-t.funding.recent30)} USDT</div>
+          <div className="sub">截至账单最后一天 {t.range[1].slice(0, 10)}</div>
+        </div>
+      </div>
+
+      <div className="chart-head">
+        <span className="t">每月资金费净支出<span className="hint">向上 = 付出，向下 = 收到</span></span>
+        <Seg value={view} options={[["chart", "图表"], ["table", "表格"]]} onChange={setView} />
+      </div>
+      {!t.monthly ? <NeedReimport /> : view === "chart" ? (
+        <>
+          <SeriesLegend series={FUND_SERIES} />
+          <MonthlyStackChart months={months} series={FUND_SERIES} values={values} ariaLabel="每月资金费净支出，按币种堆叠" />
+        </>
+      ) : (
+        <MonthlyTable months={months} series={FUND_SERIES} values={values} />
+      )}
+
+      {rows.length > 0 && (
+        <>
+          <div className="chart-head"><span className="t">按品种：资金费净支出<span className="hint">币本位合约（如 BTC-USD-SWAP）直接从保证金里扣币</span></span></div>
+          <RankedBars rows={rows} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function SymbolChips({ symbols, value, onChange }) {
+  if (symbols.length < 2) return null;
+  return (
+    <span className="filters">
+      {["ALL", ...symbols].map((s) => (
+        <button key={s} className={"chip" + (value === s ? " active" : "")} onClick={() => onChange(s)}>
+          {s === "ALL" ? "全部" : s}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+/* ---------- 主应用 ---------- */
+const TABS = [["holdings", "持仓"], ["ledger", "台账"], ["fees", "手续费"], ["funding", "资金费"]];
+
+function App() {
+  const [state, setState] = useState(loadState);
+  const { batches, sells, prices, stats } = state;
+  const [tab, setTab] = useState(() => {
+    const h = location.hash.slice(1);
+    return TABS.some(([k]) => k === h) ? h : "holdings";
+  });
+  const [range, setRange] = useState("all");
+  const [sellingBatch, setSellingBatch] = useState(null);
+  const [linkingSell, setLinkingSell] = useState(null);
+  const [priceStatus, setPriceStatus] = useState({ loading: false, updatedAt: null, failed: [] });
+  const [form, setForm] = useState({ symbol: "ETH/USDT", date: today(), price: "", qty: "" });
+  const [symFilter, setSymFilter] = useState("ALL");
+  const [hideClosed, setHideClosed] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const fileRef = useRef(null);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  }, [state]);
+  useEffect(() => {
+    if (location.hash.slice(1) !== tab) history.replaceState(null, "", `#${tab}`);
+  }, [tab]);
+
+  const symbols = useMemo(
+    () => [...new Set(batches.map((b) => b.symbol))],
+    [batches]
+  );
+  const symbolKey = symbols.join(",");
+  const allSymbols = useMemo(
+    () => [...new Set([...batches, ...sells].map((x) => x.symbol))].sort(),
+    [batches, sells]
+  );
+  const heldSymbols = useMemo(
+    () => [...new Set(batches.filter((b) => !isClosed(b)).map((b) => b.symbol))].sort(),
+    [batches]
+  );
+
+  async function refreshPrices(list) {
+    if (!list.length) return;
+    setPriceStatus((st) => ({ ...st, loading: true }));
+    const results = await Promise.all(list.map((sym) => fetchPriceFor(sym).then((p) => [sym, p])));
+    const ok = results.filter(([, p]) => p != null);
+    const failed = results.filter(([, p]) => p == null).map(([sym]) => sym);
+    if (ok.length) {
+      setState((s) => ({ ...s, prices: { ...s.prices, ...Object.fromEntries(ok) } }));
+    }
+    setPriceStatus({ loading: false, updatedAt: new Date().toLocaleTimeString(), failed });
+  }
+
+  useEffect(() => {
+    if (!symbolKey) return;
+    const list = symbolKey.split(",");
+    refreshPrices(list);
+    const timer = setInterval(() => refreshPrices(list), 60000);
+    return () => clearInterval(timer);
+  }, [symbolKey]);
+
+  /* 导入欧易账单 CSV */
+  async function importFiles(e) {
+    const files = [...(e.target.files || [])];
+    e.target.value = "";
+    if (!files.length) return;
+    setImporting(true);
+    try {
+      let trading = null, funding = null;
+      const unknown = [];
+      for (const f of files) {
+        const p = parseOkxCsv(await f.text());
+        if (p && p.kind === "trading") trading = analyzeTradingBill(p.rows, p.tz);
+        else if (p && p.kind === "funding") funding = analyzeFundingBill(p.rows, p.tz);
+        else unknown.push(f.name);
+      }
+      if (!trading && !funding) {
+        alert("没有识别出欧易账单。请选择欧易导出的「统一交易账单」和/或「资金账单」CSV 文件。");
+        return;
+      }
+      const lines = [];
+      if (trading) {
+        const [from, to] = trading.stats.range;
+        lines.push(`统一交易账单（${from.slice(0, 10)} ~ ${to.slice(0, 10)}）：${TRACK_COINS.join("/")} 现货买入 ${trading.buys.length} 笔、卖出 ${trading.sells.length} 笔，以及全部品种的手续费、资金费`);
+      }
+      if (funding) lines.push(`资金账单：手续费返现 ${funding.count} 笔，合计 ${fmt(funding.total)} USDT`);
+      if (unknown.length) lines.push(`无法识别，已跳过：${unknown.join("、")}`);
+      const tail = trading
+        ? `\n\n台账里账单时间段内（截至 ${trading.stats.range[1].slice(0, 16)}）的买卖记录会被账单替换，之后的手动记录保留；卖出按「最低买入价优先」重新匹配。`
+        : "";
+      if (!confirm(`识别到：\n· ${lines.join("\n· ")}${tail}\n\n确认导入？`)) return;
+
+      setState((s) => {
+        const next = { ...s, stats: { ...(s.stats || {}) } };
+        if (trading) {
+          const [from, to] = trading.stats.range;
+          const outside = (x) => (x.ts ? x.ts > to || x.ts < from : x.date > to.slice(0, 10) || x.date < from.slice(0, 10));
+          const keptB = s.batches.filter(outside);
+          const linkable = new Set([...keptB, ...trading.buys].map((b) => b.id));
+          const keptS = s.sells.filter(outside).map((x) =>
+            x.batchId && linkable.has(x.batchId) ? x : { ...x, batchId: null, buyPrice: null, pnl: null, roi: null }
+          );
+          const rebuilt = rebuildLedger([...trading.buys, ...keptB], [...trading.sells, ...keptS]);
+          next.batches = rebuilt.batches;
+          next.sells = rebuilt.sells;
+          next.stats.trading = trading.stats;
+        }
+        if (funding) next.stats.funding = funding;
+        return next;
+      });
+    } catch (err) {
+      console.error(err);
+      alert("导入失败：" + err.message);
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  /* 操作 */
+  function addBatch(e) {
+    e.preventDefault();
+    const price = parseFloat(form.price), qty = parseFloat(form.qty);
+    if (!(price > 0) || !(qty > 0) || !form.symbol.trim() || !form.date) return;
+    const b = { id: uid(), symbol: form.symbol.trim().toUpperCase(), date: form.date, price, qty, remaining: qty };
+    setState((s) => ({ ...s, batches: [b, ...s.batches] }));
+    setForm((f) => ({ ...f, price: "", qty: "" }));
+  }
+
+  /* 记录一笔真实卖出：只对这一笔跑最低价优先匹配，结果和止盈试算的预览完全一致 */
+  function recordSell(sell) {
+    setState((s) => {
+      const bs = s.batches.map((b) => ({ ...b }));
+      const out = [];
+      greedyMatch({ ...sell, id: uid() }, bs, out);
+      return { ...s, batches: bs, sells: [...out, ...s.sells].sort(byTimeDesc) };
+    });
+  }
+
+  function confirmSell({ price, qty, date }) {
+    const batch = sellingBatch;
+    const cost = batch.price * qty;
+    const pnl = price * qty - cost;
+    const sell = {
+      id: uid(), batchId: batch.id, symbol: batch.symbol, date,
+      buyPrice: batch.price, sellPrice: price, qty,
+      pnl, roi: (pnl / cost) * 100,
+    };
+    setState((s) => ({
+      ...s,
+      sells: [sell, ...s.sells],
+      batches: s.batches.map((b) =>
+        b.id === batch.id ? { ...b, remaining: Math.max(0, round10(b.remaining - qty)) } : b
+      ),
+    }));
+    setSellingBatch(null);
+  }
+
+  function confirmLink(sell, batch) {
+    const cost = batch.price * sell.qty;
+    const pnl = sell.sellPrice * sell.qty - cost;
+    setState((s) => ({
+      ...s,
+      sells: s.sells.map((x) =>
+        x.id === sell.id ? { ...x, batchId: batch.id, buyPrice: batch.price, pnl, roi: (pnl / cost) * 100 } : x
+      ),
+      batches: s.batches.map((b) =>
+        b.id === batch.id ? { ...b, remaining: Math.max(0, round10(b.remaining - sell.qty)) } : b
+      ),
+    }));
+    setLinkingSell(null);
+  }
+
+  function deleteBatch(id) {
+    if (!confirm("删除该买入批次？关联的卖出记录将保留。")) return;
+    setState((s) => ({ ...s, batches: s.batches.filter((b) => b.id !== id) }));
+  }
+
+  function deleteSell(sell) {
+    const msg = sell.batchId ? "删除该卖出记录？数量将归还给对应买入批次。" : "删除该卖出记录？";
+    if (!confirm(msg)) return;
+    setState((s) => ({
+      ...s,
+      sells: s.sells.filter((x) => x.id !== sell.id),
+      batches: s.batches.map((b) =>
+        b.id === sell.batchId ? { ...b, remaining: Math.min(b.qty, round10(b.remaining + sell.qty)) } : b
+      ),
+    }));
+  }
+
+  function setPrice(sym, v) {
+    setState((s) => ({ ...s, prices: { ...s.prices, [sym]: v } }));
+  }
+
+  function runAutoMatch() {
+    setState((s) => ({ ...s, ...autoMatchSells(s.batches, s.sells) }));
+  }
+
+  function clearAll() {
+    if (!confirm("确认清空所有数据？")) return;
+    setState({ batches: [], sells: [], prices: {}, stats: null });
+  }
+
+  function showInLedger(symbol) {
+    setSymFilter(symbol);
+    setHideClosed(false);
+    setTab("ledger");
+    window.scrollTo(0, 0);
+  }
+
+  /* 批次排序：持仓在前（按买入价从低到高，底仓在最上面），已平仓在后 */
+  const sortedBatches = useMemo(() => {
+    return [...batches].sort((a, b) => {
+      const ac = isClosed(a) ? 1 : 0, bc = isClosed(b) ? 1 : 0;
+      if (ac !== bc) return ac - bc;
+      if (a.symbol !== b.symbol) return a.symbol.localeCompare(b.symbol);
+      return a.price - b.price;
+    });
+  }, [batches]);
+  const viewBatches = sortedBatches.filter(
+    (b) => (symFilter === "ALL" || b.symbol === symFilter) && (!hideClosed || !isClosed(b))
+  );
+  const viewSells = sells.filter((s) => symFilter === "ALL" || s.symbol === symFilter);
+  const canAutoMatch = sells.some(
+    (s) => !s.batchId && batches.some((b) => b.symbol === s.symbol && canMatch(b, s) && !isClosed(b))
+  );
+  const tradingStats = stats && stats.trading;
+
+  const priceCard = (
+    <div className="card">
+      <h2 style={{ justifyContent: "space-between" }}>
+        <span>
+          当前行情参考价{" "}
+          <span className="hint">
+            {priceStatus.loading
+              ? "获取中…"
+              : priceStatus.updatedAt
+              ? `已自动获取 ${priceStatus.updatedAt} · 每 60 秒刷新，也可手动修改`
+              : "自动获取，用于计算各批次浮动盈亏"}
+          </span>
+        </span>
+        {symbols.length > 0 && (
+          <button className="btn small" disabled={priceStatus.loading} onClick={() => refreshPrices(symbols)}>
+            {priceStatus.loading ? "刷新中…" : "刷新行情"}
+          </button>
+        )}
+      </h2>
+      {symbols.length === 0 ? (
+        <div className="empty">添加买入记录后，这里会出现对应标的的价格输入框</div>
+      ) : (
+        <div className="price-row">
+          {symbols.map((sym) => (
+            <div className="price-item" key={sym}>
+              <label>{sym}</label>
+              <input
+                type="number" min="0" step="any" placeholder="当前价格"
+                value={prices[sym] ?? ""}
+                onChange={(e) => setPrice(sym, e.target.value)}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+      {priceStatus.failed.length > 0 && (
+        <div className="warn" style={{ marginTop: 10 }}>
+          {priceStatus.failed.join("、")} 自动获取失败，请手动填写
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div>
+      <div className="app-header">
+        <div>
+          <h1>定投记录与止盈参考</h1>
+          <div className="sub">数据保存在本机浏览器 localStorage，仅自己可见；账单 CSV 只在本机解析，不会上传</div>
+        </div>
+        <div className="toolbar">
+          <input ref={fileRef} type="file" accept=".csv,text/csv" multiple style={{ display: "none" }} onChange={importFiles} />
+          <button className="btn primary" disabled={importing} onClick={() => fileRef.current && fileRef.current.click()}>
+            {importing ? "解析中…" : "导入欧易账单 CSV"}
+          </button>
+          <button className="btn ghost-danger" onClick={clearAll}>清空数据</button>
+        </div>
+      </div>
+      {(tradingStats || (stats && stats.funding)) && (
+        <div className="import-bar">
+          {tradingStats && `已导入统一交易账单 ${tradingStats.range[0].slice(0, 10)} ~ ${tradingStats.range[1].slice(0, 10)}（现货买入 ${tradingStats.buys} 笔 / 卖出 ${tradingStats.sells} 笔）`}
+          {stats.funding && `${tradingStats ? " · " : ""}资金账单截至 ${stats.funding.range[1].slice(0, 10)}`}
+          {` · 时间已从账单时区 ${(tradingStats || stats.funding).tz || "--"} 换算为本机时间 · 导入于 ${(tradingStats || stats.funding).importedAt}`}
+        </div>
+      )}
+
+      <div className="tabs" role="tablist">
+        {TABS.map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} className={"tab" + (tab === k ? " active" : "")} onClick={() => setTab(k)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "holdings" && (
+        <>
+          <HoldingsTab
+            batches={batches} sells={sells} prices={prices} stats={stats} range={range} setRange={setRange}
+            onShowTable={showInLedger} onRecordSell={recordSell}
+          />
+          {priceCard}
+        </>
+      )}
+
+      {tab === "fees" && <FeesTab stats={stats} />}
+      {tab === "funding" && <FundingTab stats={stats} />}
+
+      {tab === "ledger" && (
+        <>
+          {/* 新增买入 */}
+          <div className="card">
+            <h2>记录一笔买入</h2>
+            <form className="add-form" onSubmit={addBatch}>
+              <div className="field">
+                <label>标的</label>
+                <input style={{ width: 120 }} value={form.symbol} onChange={(e) => setForm({ ...form, symbol: e.target.value })} placeholder="如 ETH/USDT" />
+              </div>
+              <div className="field">
+                <label>买入日期</label>
+                <input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>买入单价（USDT）</label>
+                <input type="number" min="0" step="any" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder="如 2000" />
+              </div>
+              <div className="field">
+                <label>买入数量</label>
+                <input type="number" min="0" step="any" value={form.qty} onChange={(e) => setForm({ ...form, qty: e.target.value })} placeholder="如 0.05" />
+              </div>
+              <button className="btn primary" type="submit">添加买入批次</button>
+            </form>
+          </div>
+
+          {/* 止盈试算 + 记录卖出（自动从最低价批次扣减） */}
+          <div className="card">
+            <h2>止盈试算 / 记录卖出 <span className="hint">卖出先扣买入价最低的批次，一个批次不够顺延下一个；记录后自动关联并更新对应批次</span></h2>
+            {heldSymbols.length === 0 ? (
+              <div className="empty">目前没有持仓</div>
+            ) : (
+              <SellPlanner symbols={heldSymbols} batches={batches} prices={prices} onRecord={recordSell} />
+            )}
+          </div>
+
+          {/* 买入台账 */}
+          <div className="card">
+            <h2>
+              <span>买入记录台账 <span className="hint">卖出前先看这里：哪些批次在赚钱、哪些还被套</span></span>
+              <span className="spacer" />
+              <SymbolChips symbols={allSymbols} value={symFilter} onChange={setSymFilter} />
+              {batches.length > 0 && (
+                <label className="check">
+                  <input type="checkbox" checked={hideClosed} onChange={(e) => setHideClosed(e.target.checked)} /> 隐藏已平仓
+                </label>
+              )}
+            </h2>
+            {sortedBatches.length === 0 ? (
+              <div className="empty">
+                暂无买入记录。从欧易导出「统一交易账单」（必选，含现货买卖、手续费、资金费）和「资金账单」（可选，含手续费返现）的 CSV，<br />
+                点右上角「导入欧易账单 CSV」一次选中两个文件即可
+              </div>
+            ) : viewBatches.length === 0 ? (
+              <div className="empty">没有符合筛选条件的批次</div>
+            ) : (
+              <div className="table-wrap">
+                <table className="dense">
+                  <thead>
+                    <tr>
+                      <th className="left">状态</th>
+                      <th className="left">标的</th>
+                      <th className="left">买入日期</th>
+                      <th>买入价</th>
+                      <th>买入数量</th>
+                      <th>买入金额</th>
+                      <th>剩余数量</th>
+                      <th>剩余成本</th>
+                      <th>浮动盈亏</th>
+                      <th>浮动收益率</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {viewBatches.map((b) => {
+                      const closed = isClosed(b);
+                      const cp = parseFloat(prices[b.symbol]);
+                      const hasCp = cp > 0 && !closed;
+                      const fPnl = hasCp ? (cp - b.price) * b.remaining : null;
+                      const fRoi = hasCp ? ((cp - b.price) / b.price) * 100 : null;
+                      return (
+                        <tr key={b.id} className={closed ? "closed" : ""}>
+                          <td className="left">
+                            {closed
+                              ? <span className="tag closed">已平仓</span>
+                              : <span className="tag holding">持有中</span>}
+                          </td>
+                          <td className="left"><span className="tag-symbol">{b.symbol}</span></td>
+                          <td className="left" title={b.ts || ""}>{b.date}</td>
+                          <td>{fmt(b.price)}</td>
+                          <td>{fmtQty(b.qty)}</td>
+                          <td>{fmt(b.price * b.qty)}</td>
+                          <td>{fmtQty(b.remaining)}</td>
+                          <td>{closed ? "--" : fmt(b.price * b.remaining)}</td>
+                          <td>{fPnl === null ? "--" : <PnlNum value={fPnl} />}</td>
+                          <td>{fRoi === null ? "--" : <PnlNum value={fRoi} suffix="%" />}</td>
+                          <td>
+                            <button
+                              className="btn small primary"
+                              disabled={closed}
+                              onClick={() => setSellingBatch(b)}
+                              style={{ marginRight: 6 }}
+                            >
+                              止盈/减仓
+                            </button>
+                            <button className="btn small ghost-danger" onClick={() => deleteBatch(b.id)}>删除</button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* 卖出记录 */}
+          <div className="card">
+            <h2>
+              <span>卖出记录（已实现收益） <span className="hint">「未关联」= 卖掉的币不来自台账里的现货买入（例如充币、划转转入），无法计算盈亏</span></span>
+              <span className="spacer" />
+              <SymbolChips symbols={allSymbols} value={symFilter} onChange={setSymFilter} />
+              {canAutoMatch && (
+                <button className="btn small" onClick={runAutoMatch}>按最低价自动匹配未关联卖出</button>
+              )}
+            </h2>
+            {sells.length === 0 ? (
+              <div className="empty">暂无卖出记录</div>
+            ) : viewSells.length === 0 ? (
+              <div className="empty">没有符合筛选条件的卖出记录</div>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th className="left">卖出日期</th>
+                      <th className="left">标的</th>
+                      <th>对应批次买入价</th>
+                      <th>卖出价</th>
+                      <th>数量</th>
+                      <th>实现盈亏</th>
+                      <th>收益率</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {viewSells.map((s) => (
+                      <tr key={s.id}>
+                        <td className="left" title={s.ts || ""}>{s.date}</td>
+                        <td className="left"><span className="tag sell">卖出</span> <span className="tag-symbol">{s.symbol}</span></td>
+                        <td>{s.buyPrice == null ? <span className="tag closed">未关联</span> : fmt(s.buyPrice)}</td>
+                        <td>{fmt(s.sellPrice)}</td>
+                        <td>{fmtQty(s.qty)}</td>
+                        <td>{s.pnl == null ? "--" : <PnlNum value={s.pnl} suffix=" USDT" />}</td>
+                        <td>{s.roi == null ? "--" : <PnlNum value={s.roi} suffix="%" />}</td>
+                        <td>
+                          {s.batchId == null && (
+                            <button className="btn small primary" style={{ marginRight: 6 }} onClick={() => setLinkingSell(s)}>
+                              关联批次
+                            </button>
+                          )}
+                          <button className="btn small ghost-danger" onClick={() => deleteSell(s)}>删除</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {linkingSell && (
+        <LinkModal
+          sell={linkingSell}
+          batches={batches}
+          onConfirm={confirmLink}
+          onClose={() => setLinkingSell(null)}
+        />
+      )}
+      {sellingBatch && (
+        <SellModal
+          batch={sellingBatch}
+          defaultPrice={parseFloat(prices[sellingBatch.symbol]) > 0 ? prices[sellingBatch.symbol] : ""}
+          onConfirm={confirmSell}
+          onClose={() => setSellingBatch(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
